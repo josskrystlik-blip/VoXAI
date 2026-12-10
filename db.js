@@ -819,6 +819,32 @@ Le bloc contient la synthèse COMPLÈTE corrigée : reprends à l'identique tout
 
   const TRUNCATED_NOTE = '\n\n⚠️ Réponse interrompue : le modèle a atteint sa limite de longueur. Demandez « continue » pour la suite, ou une réponse plus courte.';
 
+  /** Consigne de l'assistant quand l'enregistrement ouvert appartient à une série. */
+  function seriesAssistantHint(series, focus) {
+    const names = series.participants.map(p => p.name).join(', ');
+    return `
+=== SÉRIE DE L'ENREGISTREMENT OUVERT ===
+« ${focus.title} » fait partie de la série de réunions « ${series.name} »${names ? ` (participants : ${names})` : ''}. Les enregistrements ci-dessus dont « serie » vaut « ${series.name} » sont les autres réunions de cette série.
+Pour « la dernière fois », « la semaine dernière », « la réunion précédente », « qu'avions-nous décidé… », appuie-toi d'abord sur ces réunions, en citant leur titre et leur date. N'utilise les autres réunions que si la question n'est manifestement pas liée à la série.
+`;
+  }
+
+  /** Synthèses des réunions précédentes de la même série (au plus 10, les plus récentes d'abord). */
+  async function seriesHistoryBlock(rec) {
+    if (!rec.series_id) return '';
+    const series = await store.get('series', rec.series_id);
+    const previous = (await store.all('recordings'))
+      .filter(r => r.series_id === rec.series_id && r.id !== rec.id && r.summary && r.created_at < rec.created_at)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10)
+      .map(r => ({ titre: r.title, date: r.created_at, synthese: r.summary }));
+    if (!previous.length) return '';
+    return `
+=== RÉUNIONS PRÉCÉDENTES DE LA SÉRIE « ${series ? series.name : ''} » (du plus récent au plus ancien) ===
+${JSON.stringify(previous)}
+Pour une question sur « la dernière fois » ou sur l'historique, appuie-toi sur ces réunions en citant leur titre et leur date.
+`;
+  }
+
   async function chatWithRecording(userMsg, rec, history, cfg) {
     const system = `Tu es l'assistant personnel de ce dictaphone.
 L'utilisateur te pose des questions à propos de cet enregistrement vocal (identifiant : ${rec.id}, titre : « ${rec.title} »).
@@ -828,7 +854,7 @@ ${rec.transcription ? JSON.stringify(rec.transcription) : ''}
 
 === SYNTHÈSE DE L'ENREGISTREMENT ===
 ${rec.summary ? JSON.stringify(rec.summary) : ''}
-
+${await seriesHistoryBlock(rec)}
 Réponds de manière précise, concise et serviable en te basant sur ce qui a été dit. Si l'information ne figure pas dans l'enregistrement, mentionne-le poliment.
 
 ${EMAIL_RULE}
@@ -840,9 +866,11 @@ ${EDIT_RULE}`;
   /** Contexte de l'assistant global : toutes les réunions (synthèses) + transcription de celle qui est ouverte. */
   async function globalContext(focusId) {
     const recs = (await store.all('recordings')).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const seriesById = new Map((await store.all('series')).map(s => [s.id, s]));
     const compact = (r, full) => ({
       id: r.id,
       titre: r.title,
+      serie: (seriesById.get(r.series_id) || {}).name || null,
       date: r.created_at,
       duree_secondes: r.duration || 0,
       statut: r.status,
@@ -852,25 +880,30 @@ ${EDIT_RULE}`;
         action_items: (r.summary.action_items || []).map(a => ({ task: a.task, assignee: a.assignee, deadline: a.deadline, status: a.status || 'todo' }))
       }) : null
     });
-    let list = recs.map(r => compact(r, true));
-    if (JSON.stringify(list).length > 120000) list = recs.map(r => compact(r, false)); // grosses bases : synthèses abrégées
     const focus = focusId ? recs.find(r => r.id === focusId) : null;
+    const focusSeries = focus && focus.series_id ? seriesById.get(focus.series_id) || null : null;
+    // Réunions de la série de l'enregistrement ouvert en premier (puis le reste, du plus récent au plus ancien)
+    const ordered = focusSeries
+      ? [...recs.filter(r => r.series_id === focusSeries.id), ...recs.filter(r => r.series_id !== focusSeries.id)]
+      : recs;
+    let list = ordered.map(r => compact(r, true));
+    if (JSON.stringify(list).length > 120000) list = ordered.map(r => compact(r, false)); // grosses bases : synthèses abrégées
     let focusText = '';
     if (focus && Array.isArray(focus.transcription)) {
       focusText = JSON.stringify(focus.transcription);
       if (focusText.length > 150000) focusText = focusText.slice(0, 150000) + ' […tronquée]';
     }
-    return { list, focus, focusText };
+    return { list, focus, focusText, focusSeries };
   }
 
   async function chatGlobal(userMsg, history, cfg, focusId) {
-    const { list, focus, focusText } = await globalContext(focusId);
+    const { list, focus, focusText, focusSeries } = await globalContext(focusId);
     const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const system = `Tu es l'assistant IA de VoxAI, le dictaphone intelligent de l'utilisateur. Tu as accès à l'ensemble de ses réunions et notes vocales enregistrées. Nous sommes le ${today}.
 
-=== ENREGISTREMENTS (du plus récent au plus ancien) ===
+=== ENREGISTREMENTS (${focusSeries ? 'ceux de la série ouverte d\'abord, puis les autres ; chacun du plus récent au plus ancien' : 'du plus récent au plus ancien'}) ===
 ${JSON.stringify(list)}
-${focus ? `
+${focusSeries ? seriesAssistantHint(focusSeries, focus) : ''}${focus ? `
 === ENREGISTREMENT ACTUELLEMENT OUVERT : « ${focus.title} » (identifiant ${focus.id}) — transcription, segments numérotés à partir de 1 ===
 ${focusText}
 ` : ''}
