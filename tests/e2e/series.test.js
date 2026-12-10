@@ -21,7 +21,7 @@ const MEETINGS = [
     summary: {
       executive: 'Réunion 1 : lancement.', decisions: [{ text: 'Budget validé', refs: [1] }], key_points: [], tags: [],
       action_items: [
-        { task: 'Envoyer le devis', assignee: 'Bob', deadline: '2026-11-27', refs: [2] },
+        { task: 'Envoyer le devis', assignee: 'Bob', deadline: '2099-11-27', refs: [2] },
         { task: 'Réserver la salle', assignee: 'Alice', deadline: '2020-01-10', refs: [1] },
         { task: 'Mettre à jour le planning', assignee: 'Chloé', deadline: 'À définir', refs: [1] }
       ]
@@ -31,7 +31,7 @@ const MEETINGS = [
     title: 'IA', transcription: [{ speaker: 'Bob', timestamp: '00:00', text: 'Le devis est parti lundi.' }, { speaker: 'Alice', timestamp: '00:02', text: 'La salle, je cherche encore.' }, { speaker: 'Chloé', timestamp: '00:04', text: 'Planning fait.' }],
     summary: {
       executive: 'Réunion 2 : avancement.', decisions: [], key_points: [], tags: [],
-      action_items: [{ task: 'Préparer la démo', assignee: 'Alice', deadline: '2026-12-03', refs: [2] }],
+      action_items: [{ task: 'Préparer la démo', assignee: 'Alice', deadline: '2099-12-03', refs: [2] }],
       action_followup: [
         { id: 'A1', status: 'done', note: 'Devis envoyé lundi', refs: [1] },
         { id: 'A2', status: 'in_progress', note: 'Salle pas encore trouvée', refs: [2] },
@@ -92,7 +92,7 @@ async function newSeries(page, name, people) {
     // Enregistrement rattaché : titre daté conservé après l'analyse
     const rec = await importAudio(page, audio('r1.wav'));
     const series = await page.evaluate(() => fetch('/api/series').then(r => r.json()));
-    assert(rec.series_id === series[0].id && /^Point Alpha — \d+ \w+ 2\d{3}$/.test(rec.title), `rattachement / titre : ${rec.title}`);
+    assert(rec.series_id === series[0].id && /^Point Alpha — \d+ \S+ 2\d{3}$/.test(rec.title), `rattachement / titre : ${rec.title}`);
     assert(await page.isVisible('#sendParticipantsBtn'), 'bouton « Envoyer aux participants »');
     // Enregistrement hors série puis filtre de la liste
     await page.click('#newRecordBtn');
@@ -210,10 +210,55 @@ async function newSeries(page, name, people) {
     const eml = await downloadText(dl);
     const body = emlText(eml);
     assert(/^To: alice@corp\.fr, bob@corp\.fr\r?$/m.test(eml), `destinataires : ${(eml.match(/^To: .*$/m) || [''])[0]}`);
-    assert(/^Compte rendu — Point Alpha — \d+ \w+ 2\d{3}$/.test(emlSubject(eml)), `objet : ${emlSubject(eml)}`);
-    for (const part of ['Réunion 2 : avancement.', 'Préparer la démo — Alice (jeudi 3 décembre 2026)', 'Suivi des actions précédentes', '[terminée] Envoyer le devis — Bob : Devis envoyé lundi', '[en cours] Réserver la salle — Alice']) {
+    assert(/^Compte rendu — Point Alpha — \d+ \S+ 2\d{3}$/.test(emlSubject(eml)), `objet : ${emlSubject(eml)}`);
+    for (const part of ['Réunion 2 : avancement.', 'Préparer la démo — Alice (jeudi 3 décembre 2099)', 'Suivi des actions précédentes', '[terminée] Envoyer le devis — Bob : Devis envoyé lundi', '[en cours] Réserver la salle — Alice']) {
       assert(body.includes(part), `e-mail : « ${part} » absent`);
     }
+    await context.close();
+  });
+
+  await t.scenario('Assistant : l’historique de la série passe en premier (global et par enregistrement)', async () => {
+    const g = gemini({ analysis: (body, n) => MEETINGS[Math.min(n, 1)] });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: CONFIG });
+    const series = await page.evaluate(() => fetch('/api/series', { method: 'POST', body: JSON.stringify({ name: 'Point Alpha', participants: [{ name: 'Alice', email: 'alice@corp.fr' }] }) }).then(r => r.json()));
+    await page.evaluate(id => { localStorage.setItem('voxai_last_series', id); return VoxSeries.reload(); }, series.id);
+    await page.selectOption('#seriesSelect', series.id);
+    await importAudio(page, audio('r1.wav'));
+    await page.waitForTimeout(1100);
+    await page.click('#newRecordBtn');
+    await importAudio(page, audio('r2.wav'));
+    const recs = await page.evaluate(() => fetch('/api/recordings').then(r => r.json()));
+    const second = recs.find(r => r.series_id === series.id && /Réunion 2/.test(r.executive || '')) || recs[0];
+    // Une réunion hors série, enregistrée après : elle ne doit pas passer devant celles de la série
+    await page.waitForTimeout(1100);
+    await page.click('#newRecordBtn');
+    await page.selectOption('#seriesSelect', '');
+    await importAudio(page, audio('hors.wav'));
+    const all = await page.evaluate(() => fetch('/api/recordings').then(r => r.json()));
+    const outside = all.find(r => !r.series_id);
+    assert(outside, 'enregistrement hors série introuvable');
+
+    // Assistant global, enregistrement de la série ouvert
+    await page.evaluate(([id]) => fetch('/api/assistant/chat', { method: 'POST', body: JSON.stringify({ message: 'Qu’avions-nous décidé la dernière fois ?', focus_id: id }) }).then(r => r.json()), [second.id]);
+    const text = JSON.stringify(g.chats[g.chats.length - 1]);
+    assert(text.includes('SÉRIE DE L') && text.includes('Point Alpha'), 'consigne de série absente du contexte de l’assistant');
+    assert(text.includes('ceux de la série ouverte d'), 'ordre « série d’abord » non annoncé');
+    assert(text.indexOf(second.id) < text.indexOf(outside.id), 'la réunion hors série passe avant celles de la série');
+    assert(text.includes('Budget validé'), 'décisions de la réunion précédente de la série absentes');
+
+    // Sans enregistrement de série ouvert : pas de consigne de série
+    const n = g.chats.length;
+    await page.evaluate(([id]) => fetch('/api/assistant/chat', { method: 'POST', body: JSON.stringify({ message: 'Bonjour', focus_id: id }) }).then(r => r.json()), [outside.id]);
+    assert(g.chats.length === n + 1 && !JSON.stringify(g.chats[n]).includes('SÉRIE DE L'), 'consigne de série présente hors série');
+
+    // Chat de l'enregistrement : synthèses des réunions précédentes de la série
+    await page.evaluate(id => fetch(`/api/recordings/${id}/chat`, { method: 'POST', body: JSON.stringify({ message: 'Rappelle-moi les décisions précédentes' }) }).then(r => r.json()), second.id);
+    const perRec = JSON.stringify(g.chats[g.chats.length - 1]);
+    assert(perRec.includes('RÉUNIONS PRÉCÉDENTES DE LA SÉRIE') && perRec.includes('Budget validé'), 'historique de la série absent du chat de l’enregistrement');
+    // Première réunion de la série : rien de « précédent »
+    const first = all.find(r => r.series_id === series.id && r.id !== second.id);
+    await page.evaluate(id => fetch(`/api/recordings/${id}/chat`, { method: 'POST', body: JSON.stringify({ message: 'Résume' }) }).then(r => r.json()), first.id);
+    assert(!JSON.stringify(g.chats[g.chats.length - 1]).includes('RÉUNIONS PRÉCÉDENTES DE LA SÉRIE'), 'historique présent pour la première réunion');
     await context.close();
   });
 
