@@ -103,10 +103,10 @@ check "Réglages par défaut : impossible de désactiver la politique par inject
 
 # --- Mode 100 % interne : connexions du navigateur limitées aux serveurs déclarés ---
 if run vx-sec-onprem 18083 -e VOXAI_DISABLE_CLOUD=true -e VOXAI_LLM_URL=https://llm.corp.test:8443/v1 \
-     -e VOXAI_STT_URL=http://whisper.corp.test:8000/v1 -e VOXAI_CONFLUENCE_URL=https://wiki.corp.test; then
+     -e VOXAI_STT_URL=http://whisper.corp.test:8000/v1 -e VOXAI_DIARIZATION_URL=http://voix.corp.test:8010 -e VOXAI_CONFLUENCE_URL=https://wiki.corp.test; then
   CSP3="$(curl -sI "http://127.0.0.1:18083/" | grep -i '^content-security-policy:')"
   check "100 % interne : connect-src limité à l'application et aux serveurs déclarés" \
-    'grep -q "connect-src '"'"'self'"'"' https://llm.corp.test:8443 http://whisper.corp.test:8000 https://wiki.corp.test;" <<<"$CSP3"'
+    'grep -q "connect-src '"'"'self'"'"' https://llm.corp.test:8443 http://whisper.corp.test:8000 http://voix.corp.test:8010 https://wiki.corp.test;" <<<"$CSP3"'
   check "100 % interne : Google (Gemini) injoignable depuis le navigateur" '! grep -qE "connect-src[^;]*(https:|http:)( |;)" <<<"$CSP3"'
 else
   ko "100 % interne : le conteneur ne démarre pas"

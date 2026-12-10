@@ -19,4 +19,7 @@ services:
       # VOXAI_STT_MODE: "local"
       # VOXAI_STT_URL: "https://ia.mon-entreprise.fr/v1"
       # VOXAI_STT_MODEL: "whisper-large-v3"
+      # Séparation des voix (facultatif) : service sur site, voir docs/DEPLOIEMENT-DOCKER.md
+      # VOXAI_DIARIZATION_URL: "https://voix.mon-entreprise.fr"
+      # VOXAI_DIARIZATION: "true"   # activée par défaut pour les utilisateurs
     restart: unless-stopped
