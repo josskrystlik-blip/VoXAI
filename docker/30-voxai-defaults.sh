@@ -27,6 +27,8 @@ add local_stt_mode    "${VOXAI_STT_MODE:-}"
 add on_prem_stt_url   "${VOXAI_STT_URL:-}"
 add on_prem_stt_model "${VOXAI_STT_MODEL:-}"
 add on_prem_stt_api_key "${VOXAI_STT_API_KEY:-}"
+add diarization_url   "${VOXAI_DIARIZATION_URL:-}"
+add diarization_enabled "${VOXAI_DIARIZATION:-}"
 add language_hint     "${VOXAI_LANGUAGE:-}"
 add confluence_url    "${VOXAI_CONFLUENCE_URL:-}"
 

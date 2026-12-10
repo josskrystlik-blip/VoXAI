@@ -151,6 +151,7 @@ L'interface ne charge **aucune ressource externe** : styles et polices sont serv
 | `VOXAI_LLM_API_KEY` | Clé partagée (facultatif, voir ⚠️) | |
 | `VOXAI_STT_MODE` | `local` (Whisper interne, par défaut) ou `cloud` (Hybride : audio vers Google) | `local` |
 | `VOXAI_STT_URL` / `VOXAI_STT_MODEL` / `VOXAI_STT_API_KEY` | Serveur de transcription Whisper | `https://ia.entreprise.fr/v1` / `whisper-large-v3` |
+| `VOXAI_DIARIZATION_URL` / `VOXAI_DIARIZATION` | Service de séparation des voix (facultatif) et activation par défaut | `https://voix.entreprise.fr` / `true` |
 | `VOXAI_LANGUAGE` | Langue des enregistrements | `fr` |
 | `VOXAI_CONFLUENCE_URL` | URL Confluence pré-remplie (sinon `CONFLUENCE_URL` active le proxy) | |
 | `VOXAI_CSP_CONNECT_SRC` | Serveurs joignables par le navigateur (remplace la restriction automatique du mode 100 % interne) | `'self' https://ia.entreprise.fr` |
@@ -240,6 +241,10 @@ Le dictaphone enregistre en **MP3** (mono, 48 kbit/s, environ 21 Mo par heure) :
 
 Sur téléphone, le dictaphone occupe tout l'écran ; la liste des enregistrements s'ouvre en tiroir avec le bouton en haut à gauche (avec le nombre d'enregistrements) et se referme d'un geste, avec Échap ou dès qu'un enregistrement est choisi. Sur ordinateur, le même bouton replie la colonne (choix mémorisé).
 
+## 🗣️ Séparer les voix en mode sur site
+
+Avec Whisper, chaque piste est étiquetée « Orateur (Piste N) ». Pour distinguer les intervenants d'une même piste : si votre serveur Whisper renvoie un champ `speaker`, VoxAI le reprend tout seul ; sinon, **Paramètres → 🗣️ Séparer les voix** appelle un service de séparation des voix hébergé chez vous (contrat et variables `VOXAI_DIARIZATION_URL` / `VOXAI_DIARIZATION` dans [`docs/DEPLOIEMENT-DOCKER.md`](docs/DEPLOIEMENT-DOCKER.md) §6.4). Le bouton **Tester la séparation des voix** vérifie les deux cas. Aucune empreinte vocale n'est conservée.
+
 ## 🎧 Enregistrer une visioconférence (Meet, Teams, Zoom) sur le même poste
 
 Avec un casque, le micro ne capte que votre voix : les participants à distance ne seraient pas dans le compte rendu. Choisissez **🎧 Micro + son de la visio** dans le dictaphone (Chrome ou Edge) : au démarrage, le navigateur demande quoi partager.
@@ -268,6 +273,7 @@ Tests de bout en bout (`tests/e2e/`, lancés par la CI à chaque modification) :
 | `visio` | Micro + son de la visio mélangés dans une piste (vérifié sur l'audio enregistré), partage sans son, annulé ou arrêté en cours, réunion muette, navigateur sans capture |
 | `pistes` | Sessions à plusieurs pistes : chaque piste transcrite séparément (Gemini ou Whisper avec horodatages), synthèse sur la transcription complète, synthèse par parties d'une longue réunion avec le LLM de l'entreprise, piste vide signalée |
 | `sur-site` | Assistant de démarrage, réglages de l'administrateur (« sans cloud »), paramètres (détection des modèles, test, enregistrement), mode Hybride, serveurs en panne |
+| `diarisation` | Séparation des voix sur site : champ `speaker` de Whisper, service de séparation (fusion par horodatage, indication du nombre de voix), service en panne ou désactivé, plusieurs pistes, bouton de test |
 | `series` | Séries (saisie, rattachement, filtre, modification, suppression), suivi des actions d'une réunion à l'autre, brief, échéances, e-mail aux participants |
 | `assistant` | Assistant d'un enregistrement et assistant global, e-mails rédigés par l'IA, corrections de synthèse (appliquer, annuler, ignorer), transcription en direct |
 | `hors-ligne` | Application installable, ouverture et dictaphone sans réseau, analyses en attente, mise à jour sans rechargement forcé |

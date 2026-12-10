@@ -132,6 +132,11 @@ const elements = {
   whisperLocalConfigContainer: document.getElementById('whisperLocalConfigContainer'),
   onPremSttUrl: document.getElementById('onPremSttUrl'),
   onPremSttModel: document.getElementById('onPremSttModel'),
+  diarizationEnabled: document.getElementById('diarizationEnabled'),
+  diarizationUrl: document.getElementById('diarizationUrl'),
+  diarizationFields: document.getElementById('diarizationFields'),
+  diarizationTestBtn: document.getElementById('diarizationTestBtn'),
+  diarizationTestStatus: document.getElementById('diarizationTestStatus'),
   onPremSttApiKey: document.getElementById('onPremSttApiKey'),
   localLlmApiKey: document.getElementById('localLlmApiKey'),
   testConnBtn: document.getElementById('testConnBtn'),
@@ -288,6 +293,10 @@ function openSettingsModal() {
   elements.onPremSttUrl.value = state.config.on_prem_stt_url || 'http://localhost:8000/v1';
   elements.onPremSttModel.value = state.config.on_prem_stt_model || 'whisper-1';
   elements.onPremSttApiKey.value = state.config.on_prem_stt_api_key || '';
+  elements.diarizationEnabled.checked = /^(1|true|yes|oui)$/i.test(String(state.config.diarization_enabled));
+  elements.diarizationUrl.value = state.config.diarization_url || '';
+  elements.diarizationFields.classList.toggle('hidden', !elements.diarizationEnabled.checked);
+  elements.diarizationTestStatus.textContent = '';
   elements.localLlmApiKey.value = state.config.local_llm_api_key || '';
   if (window.VoxConfluence) VoxConfluence.fillSettings(state.config);
 
@@ -428,6 +437,8 @@ function readAiForm() {
     on_prem_stt_url: elements.onPremSttUrl.value.trim(),
     on_prem_stt_model: elements.onPremSttModel.value.trim() || 'whisper-1',
     on_prem_stt_api_key: elements.onPremSttApiKey.value.trim(),
+    diarization_enabled: elements.diarizationEnabled.checked,
+    diarization_url: elements.diarizationUrl.value.trim(),
     local_llm_api_key: elements.localLlmApiKey.value.trim()
   };
 }
@@ -446,6 +457,8 @@ function dataFlows(cfg) {
   const flows = [
     { label: 'Audio → transcription', dest: gemini || hybrid ? 'Google (Gemini)' : `Whisper · ${hostOf(cfg.on_prem_stt_url)}`, cloud: gemini || hybrid },
     { label: 'Texte → synthèse et assistant', dest: gemini ? 'Google (Gemini)' : `LLM · ${hostOf(llm)}`, cloud: gemini },
+    ...(!gemini && !hybrid && /^(1|true|yes|oui)$/i.test(String(cfg.diarization_enabled)) && cfg.diarization_url
+      ? [{ label: 'Audio → séparation des voix', dest: `Service · ${hostOf(cfg.diarization_url)}`, cloud: false }] : []),
     { label: 'Transcription en direct', dest: policy || (!gemini && !hybrid) ? 'Désactivée' : 'Navigateur → Google / Microsoft (si activée)', cloud: !(policy || (!gemini && !hybrid)) },
     { label: 'Comptes rendus publiés', dest: cfg.confluence_url ? `Confluence · ${hostOf(cfg.confluence_url)}` : 'Confluence non configuré', cloud: false },
     { label: 'Enregistrements et réglages', dest: 'Ce navigateur uniquement', cloud: false }
@@ -462,6 +475,33 @@ function renderDataFlows(listEl, cfg) {
 
 function refreshSettingsDataFlows() {
   renderDataFlows(document.getElementById('dataFlowList'), { ...state.config, ...readAiForm(), ...(window.VoxConfluence ? VoxConfluence.readSettings() : {}) });
+}
+
+async function testDiarization() {
+  const status = elements.diarizationTestStatus;
+  status.textContent = 'Test en cours…';
+  status.className = 'text-[11px] text-amber-400 animate-pulse';
+  try {
+    const res = await fetch('/api/diarization/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(readAiForm()) });
+    const d = await res.json();
+    const lines = [];
+    let ok = true;
+    if (d.service) {
+      if (d.service.ok) lines.push(`✓ Service de séparation des voix joignable${d.service.engine ? ` (${d.service.engine})` : ''}.`);
+      else { ok = false; lines.push(`✗ Service injoignable : ${d.service.error}`); }
+    }
+    const w = d.whisper || {};
+    if (w.speaker === true) lines.push('✓ Votre serveur Whisper renvoie déjà les voix : rien d’autre à installer.');
+    else if (w.speaker === false) {
+      if (d.service && d.service.ok) lines.push('Whisper ne renvoie pas les voix : le service ci-dessus s’en charge.');
+      else { ok = false; lines.push('Whisper ne renvoie pas les voix : renseignez un service de séparation des voix.'); }
+    } else if (w.reason) lines.push(`ℹ️ ${w.reason}${/Aucun enregistrement/.test(w.reason) ? ' Enregistrez quelques secondes de conversation, puis relancez le test.' : ''}`);
+    status.textContent = lines.join(' ');
+    status.className = `text-[11px] ${ok ? 'text-emerald-400' : 'text-rose-400'}`;
+  } catch (err) {
+    status.textContent = 'Erreur : ' + err.message;
+    status.className = 'text-[11px] text-rose-400';
+  }
 }
 
 async function testConnection() {
@@ -2928,6 +2968,8 @@ function setupEventListeners() {
   });
 
   elements.testConnBtn.addEventListener('click', testConnection);
+  elements.diarizationTestBtn.addEventListener('click', testDiarization);
+  elements.diarizationEnabled.addEventListener('change', () => elements.diarizationFields.classList.toggle('hidden', !elements.diarizationEnabled.checked));
 
   // Drag and Drop Fullscreen Overlay
   if (elements.dragDropOverlay) {

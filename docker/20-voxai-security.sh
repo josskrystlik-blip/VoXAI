@@ -17,9 +17,9 @@ if [ -n "${VOXAI_CSP_CONNECT_SRC:-}" ]; then
   CONNECT="$VOXAI_CSP_CONNECT_SRC"
 elif [ "$DISABLE_CLOUD" = true ] && [ -n "${VOXAI_LLM_URL:-}" ]; then
   # Mode 100 % interne : le navigateur ne peut joindre que l'application et les serveurs
-  # déclarés (LLM, Whisper, Confluence). Même un réglage erroné ne peut pas atteindre Google.
+  # déclarés (LLM, Whisper, séparation des voix, Confluence). Même un réglage erroné ne peut pas atteindre Google.
   CONNECT="'self'"
-  for u in "${VOXAI_LLM_URL:-}" "${VOXAI_STT_URL:-}" "${VOXAI_CONFLUENCE_URL:-}"; do
+  for u in "${VOXAI_LLM_URL:-}" "${VOXAI_STT_URL:-}" "${VOXAI_DIARIZATION_URL:-}" "${VOXAI_CONFLUENCE_URL:-}"; do
     o="$(origin_of "$u")"
     [ -n "$o" ] && case " $CONNECT " in *" $o "*) ;; *) CONNECT="$CONNECT $o" ;; esac
   done

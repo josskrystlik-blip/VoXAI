@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [dictaphone, visio, mobile, pistes, sur-site, series, assistant, hors-ligne, confluence]
+        suite: [dictaphone, visio, mobile, pistes, sur-site, series, assistant, hors-ligne, confluence, diarisation]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

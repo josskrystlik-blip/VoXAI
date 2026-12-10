@@ -139,6 +139,8 @@ Même sans politique imposée, VoxAI est **100 % sur site par défaut** dès que
 | `VOXAI_STT_URL` | URL du serveur Whisper (avec `/v1`) | `https://whisper.entreprise.fr/v1` |
 | `VOXAI_STT_MODEL` | Modèle Whisper | `whisper-large-v3` |
 | `VOXAI_STT_API_KEY` | Clé du serveur Whisper (sinon celle du LLM, uniquement si c'est le même serveur) | |
+| `VOXAI_DIARIZATION_URL` | Service de séparation des voix (facultatif, voir §6.4) | `https://voix.entreprise.fr` |
+| `VOXAI_DIARIZATION` | `true` : séparation des voix activée par défaut pour les utilisateurs (nécessite `VOXAI_DIARIZATION_URL`) | `true` |
 | `VOXAI_LANGUAGE` | Langue des réunions | `fr` |
 | `VOXAI_CONFLUENCE_URL` | URL Confluence préremplie, appelée directement par le navigateur (CORS requis) | `https://confluence.entreprise.fr` |
 | `CONFLUENCE_URL` | Active le **relais** `/confluence/` vers cette instance (pas de CORS, voir §6.3) | `https://confluence.entreprise.fr` |
@@ -206,6 +208,30 @@ Chaque utilisateur saisit son **jeton personnel** (PAT) dans l'assistant de dém
 | Base MySQL en `utf8` | Ces bases refusent les emojis (caractères sur 4 octets) : VoxAI n'en envoie aucun (titre, contenu, étiquettes), les icônes utilisent les émoticônes de Confluence. |
 | Pièces jointes | Les versions qui ne gèrent pas l'envoi par `PUT` sont prises en charge (repli automatique par `POST`, nouvelle version d'un fichier existant). Le relais accepte des fichiers jusqu'à 20 Mo. |
 | Contrôle XSRF | VoxAI envoie `X-Atlassian-Token: no-check` ; le relais retire `Origin`, `Referer` et les cookies. |
+
+### 6.4 Séparation des voix (facultatif)
+
+Sans réglage, un enregistrement transcrit par Whisper n'a **pas d'orateurs** : chaque piste est étiquetée « Orateur (Piste N) ». Deux façons de distinguer les voix, sans rien envoyer au cloud :
+
+1. **Votre serveur Whisper renvoie déjà l'orateur** (champ `speaker` sur chaque segment de la réponse `verbose_json`, comme le font WhisperX ou certains serveurs compatibles). VoxAI le reprend automatiquement : rien à configurer.
+2. **Un service de séparation des voix** hébergé chez vous, appelé par le navigateur en parallèle de Whisper. Indiquez son adresse dans `VOXAI_DIARIZATION_URL` (et `VOXAI_DIARIZATION=true` pour l'activer par défaut) ; chaque utilisateur peut aussi l'activer dans **Paramètres → 🗣️ Séparer les voix**. Le bouton **Tester la séparation des voix** vérifie que le service répond et si Whisper renvoie déjà les voix.
+
+Les voix sont nommées « Orateur 1 », « Orateur 2 »… dans l'ordre d'apparition (« Orateur 1 (Piste 2) » pour une session à plusieurs pistes) ; aucune empreinte vocale n'est conservée, donc la correspondance avec les participants se fait à chaque réunion (renommage dans la transcription). Si le service est injoignable ou dépasse 15 minutes, l'analyse continue sans séparation des voix et l'indique dans le panneau d'avancement.
+
+**Contrat du service** (n'importe quel moteur peut le fournir) :
+
+```
+POST {VOXAI_DIARIZATION_URL}/diarize        multipart/form-data
+    file          audio de la piste (MP3, WAV, WebM…)
+    max_speakers  facultatif : nombre maximal de voix (participants de la série + 1)
+→ 200 application/json
+    { "turns": [ { "start": 0.0, "end": 12.4, "speaker": "SPEAKER_00" },
+                 { "start": 12.4, "end": 20.1, "speaker": "SPEAKER_01" } ] }     (secondes)
+
+GET  {VOXAI_DIARIZATION_URL}/health          → 200 { "status": "ok", "engine": "nom du moteur" }
+```
+
+Le service est appelé directement par le navigateur : il doit autoriser l'origine de VoxAI (CORS, y compris la requête `OPTIONS`), comme le serveur Whisper (§6.2). Son adresse est ajoutée automatiquement à la politique de sécurité en mode 100 % interne.
 
 ## 7. Vérifier le déploiement
 

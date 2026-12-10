@@ -33,7 +33,9 @@
     confluence_token: '',
     confluence_last_space: '',
     confluence_last_parent: null,
-    language_hint: 'fr'
+    language_hint: 'fr',
+    diarization_enabled: false, // séparation des voix par un service sur site (facultatif)
+    diarization_url: ''
   };
 
   // ============================================================================
@@ -557,7 +559,8 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
   }
 
   /** Transcription d'une piste par le serveur Whisper de l'entreprise, avec horodatages. */
-  async function transcribeWhisperLocal(af, sttUrl, sttModel, apiKey) {
+  /** Requête de transcription Whisper : segments bruts { start, end, text, speaker? } ou texte seul. */
+  async function whisperSegments(af, sttUrl, sttModel, apiKey) {
     let blob = af.blob;
     let filename = af.filename;
     const send = (verbose) => {
@@ -580,20 +583,106 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
     }
     if (!res.ok) throw new Error(`Whisper local (HTTP ${res.status}): ${await res.text()}`);
     const data = await res.json();
-    const segments = Array.isArray(data.segments) ? data.segments.filter(s => s && String(s.text || '').trim()) : [];
-    if (!segments.length) return [{ timestamp: '00:00', text: String(data.text || '').trim() }];
-    // Segments Whisper (quelques secondes) regroupés en passages lisibles : au plus ~400 caractères
-    // et une minute, pour que chaque passage garde un horodatage juste
+    return {
+      text: String(data.text || '').trim(),
+      segments: Array.isArray(data.segments) ? data.segments.filter(s => s && String(s.text || '').trim()) : []
+    };
+  }
+
+  /**
+   * Voix d'un segment : celle dont les tours de parole recouvrent le plus sa durée ; dans un silence
+   * entre deux tours, la voix du tour le plus proche.
+   */
+  function voiceAt(turns, start, end) {
+    const overlap = new Map();
+    for (const t of turns) {
+      const o = Math.min(end, t.end) - Math.max(start, t.start);
+      if (o > 0) overlap.set(t.speaker, (overlap.get(t.speaker) || 0) + o);
+    }
+    if (overlap.size) return [...overlap.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    let best = '', gap = Infinity;
+    for (const t of turns) {
+      const g = start >= t.end ? start - t.end : t.start - end;
+      if (g < gap) { gap = g; best = t.speaker; }
+    }
+    return best;
+  }
+
+  /**
+   * Segments Whisper (quelques secondes) regroupés en passages lisibles : au plus ~400 caractères
+   * et une minute, et un nouveau passage à chaque changement de voix. La voix vient du champ
+   * « speaker » du serveur Whisper s'il en renvoie un, sinon des tours de parole du service de
+   * séparation des voix. Chaque passage : { timestamp, text, voice? }.
+   */
+  function groupSegments(data, turns) {
+    const segments = data.segments;
+    if (!segments.length) return [{ timestamp: '00:00', text: data.text }];
     const out = [];
     let since = 0;
-    for (const s of segments) {
+    segments.forEach((s, i) => {
       const text = String(s.text).trim();
       const start = Number(s.start) || 0;
+      const next = segments[i + 1];
+      const end = Number(s.end) > start ? Number(s.end) : (next && Number(next.start) > start ? Number(next.start) : start + 2);
+      const given = s.speaker != null && String(s.speaker).trim() !== '' ? String(s.speaker).trim() : '';
+      const voice = given || (turns && turns.length ? voiceAt(turns, start, end) : '');
       const last = out[out.length - 1];
-      if (last && last.text.length + text.length < 400 && start - since < 60) last.text += ' ' + text;
-      else { out.push({ timestamp: clock(start), text }); since = start; }
-    }
+      if (last && (last.voice || '') === voice && last.text.length + text.length < 400 && start - since < 60) last.text += ' ' + text;
+      else { out.push({ timestamp: clock(start), text, ...(voice ? { voice } : {}) }); since = start; }
+    });
     return out;
+  }
+
+  async function transcribeWhisperLocal(af, sttUrl, sttModel, apiKey, turns = null) {
+    return groupSegments(await whisperSegments(af, sttUrl, sttModel, apiKey), turns);
+  }
+
+  // ============================================================================
+  // Séparation des voix (diarisation) : service sur site, facultatif.
+  //   POST {url}/diarize  (multipart : file, max_speakers facultatif)
+  //     → { "turns": [ { "start": 0.0, "end": 12.4, "speaker": "SPEAKER_00" }, … ] }  (secondes)
+  //   GET  {url}/health → { "status": "ok", "engine": "…" }
+  // ============================================================================
+
+  const DIARIZATION_TIMEOUT = 900000; // 15 min : au-delà, l'analyse continue sans séparation des voix
+  const truthy = (v) => v === true || /^(1|true|yes|oui)$/i.test(String(v == null ? '' : v));
+  const diarizationUrl = (cfg) => String(cfg.diarization_url || '').trim().replace(/\/+$/, '');
+  const diarizationOn = (cfg) => truthy(cfg.diarization_enabled) && /^https?:\/\/\S+$/i.test(diarizationUrl(cfg));
+
+  /** Tours de parole d'une piste, d'après le service. Lève une erreur si le service est indisponible. */
+  async function diarizeTrack(af, cfg, ctx) {
+    const url = diarizationUrl(cfg);
+    let blob = af.blob;
+    let filename = af.filename;
+    // Indication : au plus (participants de la série + 1 invité) voix
+    const known = ctx && Array.isArray(ctx.participants) ? ctx.participants.length : 0;
+    const send = () => {
+      const form = new FormData();
+      form.append('file', blob, filename);
+      if (known >= 2) form.append('max_speakers', String(known + 1));
+      return fetchWithTimeout(`${url}/diarize`, { method: 'POST', body: form }, DIARIZATION_TIMEOUT);
+    };
+    let res = await send();
+    const convertible = !/mpeg|mp3|wav/i.test(af.mime_type || blob.type || '') && window.VoxMp3;
+    if (!res.ok && [400, 415, 422].includes(res.status) && convertible) {
+      blob = await VoxMp3.fromBlob(af.blob);
+      filename = String(af.filename || 'audio').replace(/\.[a-z0-9]+$/i, '') + '.mp3';
+      res = await send();
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json().catch(() => ({}));
+    return (Array.isArray(data.turns) ? data.turns : [])
+      .map(t => ({ start: Number(t && t.start), end: Number(t && t.end), speaker: String(t && t.speaker != null ? t.speaker : '').trim() }))
+      .filter(t => Number.isFinite(t.start) && Number.isFinite(t.end) && t.end > t.start && t.speaker);
+  }
+
+  /** Identifiants de voix du serveur (« SPEAKER_00 », « A »…) → numéros 1, 2… dans l'ordre d'apparition. */
+  function voiceNumberer() {
+    const seen = new Map();
+    return (id) => {
+      if (!seen.has(id)) seen.set(id, seen.size + 1);
+      return seen.get(id);
+    };
   }
 
   /** Chaque piste doit avoir produit du texte : sinon l'analyse s'arrête en nommant la piste. */
@@ -606,11 +695,13 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
   }
 
   /** Fin de la transcription d'une piste : nombre de passages, ou échec si aucune parole. */
-  function trackDone(progress, i, segs) {
+  function trackDone(progress, i, segs, note = '') {
     const n = segs.filter(seg => String(seg.text || '').trim()).length;
-    if (n) progress.done(`track${i}`, `${n} passage${n > 1 ? 's' : ''}`);
+    const voices = new Set(segs.map(seg => seg.speaker).filter(sp => sp && !GENERIC_TRACK_RE.test(sp))).size;
+    if (n) progress.done(`track${i}`, `${n} passage${n > 1 ? 's' : ''}${voices > 1 ? ` · ${voices} orateurs` : ''}${note ? ` · ${note}` : ''}`);
     else progress.fail(`track${i}`, 'aucune parole transcrite');
   }
+  const GENERIC_TRACK_RE = /^Orateur \(Piste \d+\)$/;
 
   async function transcribeTracks(audioFiles, cfg, ctx) {
     const progress = (ctx && ctx.progress) || NO_PROGRESS;
@@ -628,10 +719,21 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
     } else {
       const sttUrl = (cfg.on_prem_stt_url || 'http://localhost:8000/v1').replace(/\/+$/, '');
       for (let i = 0; i < audioFiles.length; i++) {
-        progress.start(`track${i}`);
-        const segs = await transcribeWhisperLocal(audioFiles[i], sttUrl, cfg.on_prem_stt_model, sttApiKey(cfg, sttUrl));
-        transcription.push(...segs.map(seg => ({ file_index: i + 1, file_name: audioFiles[i].name, speaker: `Orateur (Piste ${i + 1})`, ...seg })));
-        trackDone(progress, i, segs);
+        progress.start(`track${i}`, null, diarizationOn(cfg) ? 'transcription et séparation des voix' : null);
+        // Séparation des voix : en parallèle de Whisper ; si elle échoue, l'analyse continue sans elle
+        let note = '';
+        const turnsJob = diarizationOn(cfg)
+          ? diarizeTrack(audioFiles[i], cfg, ctx).catch(err => { console.warn('[Voix] séparation indisponible', err); note = 'séparation des voix indisponible'; return null; })
+          : Promise.resolve(null);
+        const [data, turns] = await Promise.all([whisperSegments(audioFiles[i], sttUrl, cfg.on_prem_stt_model, sttApiKey(cfg, sttUrl)), turnsJob]);
+        const number = voiceNumberer();
+        const segs = groupSegments(data, turns).map(({ voice, ...seg }) => ({
+          file_index: i + 1, file_name: audioFiles[i].name,
+          speaker: voice ? (audioFiles.length > 1 ? `Orateur ${number(voice)} (Piste ${i + 1})` : `Orateur ${number(voice)}`) : `Orateur (Piste ${i + 1})`,
+          ...seg
+        }));
+        transcription.push(...segs);
+        trackDone(progress, i, segs, note);
       }
     }
     checkTracks(transcription, audioFiles);
@@ -948,7 +1050,7 @@ ${EDIT_RULE}`;
   const SERIES_TYPES = ['weekly', 'steering', 'other'];
   const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
   /** « Orateur 2 », « Speaker 3 »… : jamais mémorisés comme alias (la numérotation change à chaque réunion). */
-  const GENERIC_SPEAKER_RE = /^(orateur|speaker|intervenant|locuteur|participant)\s*\(?\s*(piste\s*)?\d*\s*\)?$/i;
+  const GENERIC_SPEAKER_RE = /^(orateur|speaker|intervenant|locuteur|participant)\s*(\(?\s*(piste\s*)?\d*\s*\)?)?\s*(\(?\s*piste\s*\d*\s*\)?)?$/i;
 
   function sanitizeSeries(s, keepId) {
     if (!s || typeof s !== 'object') return null;
@@ -1202,6 +1304,66 @@ ${EDIT_RULE}`;
     }
   }
 
+  /** Début d'un enregistrement (30 s au plus) en WAV mono 16 bits, pour tester Whisper sur de la vraie parole. */
+  async function clipAudio(blob, seconds) {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      const audio = await ac.decodeAudioData(await blob.arrayBuffer());
+      const n = Math.min(audio.length, Math.floor(audio.sampleRate * seconds));
+      const buf = new ArrayBuffer(44 + n * 2);
+      const v = new DataView(buf);
+      const ascii = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      ascii(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); ascii(8, 'WAVE'); ascii(12, 'fmt ');
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, audio.sampleRate, true);
+      v.setUint32(28, audio.sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); ascii(36, 'data'); v.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) {
+        let x = 0;
+        for (let c = 0; c < audio.numberOfChannels; c++) x += audio.getChannelData(c)[i];
+        x = Math.max(-1, Math.min(1, x / audio.numberOfChannels));
+        v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+      }
+      return new Blob([buf], { type: 'audio/wav' });
+    } finally { ac.close().catch(() => {}); }
+  }
+
+  /**
+   * Test de la séparation des voix : (1) le service est-il joignable ? (2) le serveur Whisper renvoie-t-il
+   * déjà un champ « speaker » ? Le second test utilise le début du dernier enregistrement (de la vraie parole) ;
+   * le silence ne produit aucun segment.
+   */
+  async function testDiarization(cfg) {
+    const out = { service: null, whisper: null };
+    const url = diarizationUrl(cfg);
+    if (url) {
+      try {
+        if (!/^https?:\/\/\S+$/i.test(url)) throw new Error('adresse invalide (http:// ou https://)');
+        const res = await fetchWithTimeout(`${url}/health`, {}, 8000);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const d = await res.json().catch(() => ({}));
+        out.service = { ok: true, engine: String(d.engine || '').slice(0, 80) };
+      } catch (err) {
+        out.service = { ok: false, error: `${url} : ${err.message}` };
+      }
+    }
+    const sttUrl = (cfg.on_prem_stt_url || 'http://localhost:8000/v1').trim().replace(/\/+$/, '');
+    try {
+      let file = null;
+      for (const rec of (await store.all('recordings')).sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+        file = (await getFiles(rec.id)).find(f => f.blob && f.blob.size);
+        if (file) break;
+      }
+      if (!file) { out.whisper = { speaker: null, reason: 'Aucun enregistrement pour tester.' }; return out; }
+      const sample = await clipAudio(file.blob, 30);
+      const data = await whisperSegments({ blob: sample, filename: 'test.wav', mime_type: 'audio/wav' }, sttUrl, cfg.on_prem_stt_model, sttApiKey(cfg, sttUrl));
+      out.whisper = data.segments.length
+        ? { speaker: data.segments.some(sg => sg.speaker != null && String(sg.speaker).trim() !== ''), segments: data.segments.length }
+        : { speaker: null, reason: 'Aucune parole reconnue dans le dernier enregistrement.' };
+    } catch (err) {
+      out.whisper = { speaker: null, reason: `Test Whisper impossible : ${whisperHint(err, !!sttApiKey(cfg, sttUrl))}` };
+    }
+    return out;
+  }
+
   async function detectLocalModels(url, apiKey) {
     const headers = { Accept: 'application/json', ...authHeaders(apiKey) };
     const clean = (url || 'http://localhost:11434').trim().replace(/\/+$/, '');
@@ -1331,6 +1493,10 @@ ${EDIT_RULE}`;
       return json(200, await detectLocalModels(query.get('url') || 'http://localhost:11434/v1', query.get('key') || ''));
     }
 
+    if (path === '/api/diarization/test' && method === 'POST') {
+      const text = await req.text();
+      return json(200, await testDiarization(text ? { ...(await loadConfig()), ...JSON.parse(text) } : await loadConfig()));
+    }
     if (path === '/api/test-connection') {
       const text = await req.text();
       return json(200, await testConnection(text ? { ...(await loadConfig()), ...JSON.parse(text) } : await loadConfig()));
