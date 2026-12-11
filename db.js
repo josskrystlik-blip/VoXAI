@@ -543,7 +543,80 @@ Règles impératives :
    * Transcription d'UNE piste par Gemini (une requête par piste) : chaque piste est transcrite en
    * entier, sans dépendre de la place laissée par les autres pistes dans la réponse du modèle.
    */
+  // Au-delà de ~25 min, une seule requête Gemini s'arrête souvent bien avant la fin sans signaler
+  // d'erreur : l'audio est alors transcrit par parties d'un quart d'heure.
+  const LONG_AUDIO_SECONDS = 1500;
+  const CHUNK_SECONDS = 900;
+  /** Seuil de couverture : la transcription doit atteindre cette part de la durée de l'audio. */
+  const MIN_COVERAGE = 0.6;
+  const COVERAGE_MIN_SECONDS = 600;
+
+  /** Secondes d'un horodatage « MM:SS » ou « H:MM:SS » (0 si illisible). */
+  function clockToSeconds(ts) {
+    const parts = String(ts || '').trim().split(':').map(Number);
+    if (!parts.length || parts.length > 3 || parts.some(n => !Number.isFinite(n))) return 0;
+    return parts.reduce((acc, n) => acc * 60 + n, 0);
+  }
+
+  /** Dernier horodatage d'une liste de passages, en secondes. */
+  function lastSeconds(segs) {
+    return segs.reduce((max, seg) => Math.max(max, clockToSeconds(seg.timestamp)), 0);
+  }
+
+  /** Message d'erreur si la transcription s'arrête bien avant la fin de l'audio, sinon ''. */
+  function coverageProblem(segs, duration, what) {
+    const dur = Number(duration) || 0;
+    if (dur < COVERAGE_MIN_SECONDS || segs.every(seg => !clockToSeconds(seg.timestamp))) return ''; // durée inconnue, ou texte sans horodatage
+    const last = lastSeconds(segs);
+    if (last >= dur * MIN_COVERAGE) return '';
+    return `transcription incomplète pour ${what} : elle s'arrête à ${clock(last)} alors que l'audio dure ${clock(dur)}. Relancez l'analyse ; si le problème persiste, découpez l'audio en fichiers plus courts`;
+  }
+
+  /**
+   * Découpe un MP3 en parties d'environ CHUNK_SECONDS, par octets (un MP3 se relit à partir de
+   * n'importe quelle trame). Renvoie null si le fichier n'est pas un MP3 ou si sa durée est inconnue.
+   */
+  async function splitMp3(af) {
+    const dur = Number(af.duration) || 0;
+    if (!/mpeg|mp3/i.test(af.mime_type || (af.blob && af.blob.type) || '') || dur <= LONG_AUDIO_SECONDS) return null;
+    const size = af.blob.size;
+    const n = Math.ceil(dur / CHUNK_SECONDS);
+    const cuts = [0];
+    for (let k = 1; k < n; k++) {
+      let pos = Math.floor(size * k / n);
+      const head = new Uint8Array(await af.blob.slice(pos, pos + 4096).arrayBuffer());
+      const sync = head.findIndex((b, i) => b === 0xFF && i + 1 < head.length && (head[i + 1] & 0xE0) === 0xE0);
+      if (sync > 0) pos += sync;
+      cuts.push(pos);
+    }
+    cuts.push(size);
+    return cuts.slice(0, -1).map((from, k) => ({
+      blob: af.blob.slice(from, cuts[k + 1], 'audio/mpeg'),
+      offset: Math.round(dur * k / n),
+      duration: Math.round(dur / n)
+    }));
+  }
+
   async function transcribeTrackWithGemini(af, index, total, cfg, ctx) {
+    const chunks = await splitMp3(af);
+    if (!chunks) return transcribeGeminiPart(af, index, total, cfg, ctx);
+    const progress = (ctx && ctx.progress) || NO_PROGRESS;
+    const out = [];
+    for (let k = 0; k < chunks.length; k++) {
+      const c = chunks[k];
+      progress.start(`track${index}`, null, `partie ${k + 1}/${chunks.length}`);
+      const part = { ...af, blob: c.blob, mime_type: 'audio/mpeg' };
+      let segs = await transcribeGeminiPart(part, index, total, cfg, ctx);
+      // Partie qui s'arrête avant sa fin : un deuxième essai avant d'abandonner
+      if (coverageProblem(segs, c.duration, 'x') && c.duration >= COVERAGE_MIN_SECONDS) segs = await transcribeGeminiPart(part, index, total, cfg, ctx);
+      const problem = coverageProblem(segs, c.duration, `la partie ${k + 1}/${chunks.length} de la piste ${index + 1} (« ${af.name} »)`);
+      if (problem) throw new Error(problem);
+      for (const seg of segs) out.push({ ...seg, timestamp: clock(c.offset + clockToSeconds(seg.timestamp)) });
+    }
+    return out;
+  }
+
+  async function transcribeGeminiPart(af, index, total, cfg, ctx) {
     const prompt = `Tu es un transcripteur audio professionnel de haute précision.
 Transcris fidèlement mot à mot cet enregistrement audio${total > 1 ? ` (piste ${index + 1} sur ${total} d'une même réunion : '${af.name}')` : ''}, du début à la fin, sans rien résumer ni omettre.
 Indique les orateurs distincts et les horodatages réels (depuis le début de cette piste).
@@ -713,6 +786,8 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
       for (let i = 0; i < audioFiles.length; i++) {
         progress.start(`track${i}`);
         const segs = await transcribeTrackWithGemini(audioFiles[i], i, audioFiles.length, cfg, ctx);
+        const problem = coverageProblem(segs, audioFiles[i].duration, `la piste ${i + 1} (« ${audioFiles[i].name} »)`);
+        if (problem) { progress.fail(`track${i}`, 'transcription incomplète'); throw new Error(problem); }
         transcription.push(...segs);
         trackDone(progress, i, segs);
       }
@@ -732,6 +807,8 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
           speaker: voice ? (audioFiles.length > 1 ? `Orateur ${number(voice)} (Piste ${i + 1})` : `Orateur ${number(voice)}`) : `Orateur (Piste ${i + 1})`,
           ...seg
         }));
+        const problem = coverageProblem(segs, audioFiles[i].duration, `la piste ${i + 1} (« ${audioFiles[i].name} »)`);
+        if (problem) { progress.fail(`track${i}`, 'transcription incomplète'); throw new Error(problem); }
         transcription.push(...segs);
         trackDone(progress, i, segs, note);
       }
@@ -849,10 +926,12 @@ ${schema}` + context);
     const progress = (ctx && ctx.progress) || NO_PROGRESS;
     const mb = (b) => `${Math.max(0.1, Math.round((b && b.size || 0) / 1e5) / 10).toLocaleString('fr-FR')} Mo`;
     // Une seule piste avec Gemini : transcription et synthèse en une requête
-    if (cfg.provider === 'gemini' && audioFiles.length === 1) {
+    if (cfg.provider === 'gemini' && audioFiles.length === 1 && !((Number(audioFiles[0].duration) || 0) > LONG_AUDIO_SECONDS)) {
       progress.plan([{ id: 'gemini', label: `Analyse par Gemini (transcription et synthèse) · audio de ${mb(audioFiles[0].blob)}` }, { id: 'save', label: 'Enregistrement du compte rendu' }]);
       progress.start('gemini');
       const result = await processWithGemini(audioFiles, cfg, ctx);
+      const problem = coverageProblem(Array.isArray(result.transcription) ? result.transcription : [], audioFiles[0].duration, 'cet enregistrement');
+      if (problem) { progress.fail('gemini', 'transcription incomplète'); throw new Error(problem); }
       progress.done('gemini');
       return result;
     }
