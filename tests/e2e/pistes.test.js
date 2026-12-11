@@ -125,6 +125,56 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     await context.close();
   });
 
+  await t.scenario('Réunion longue (50 min) : Gemini transcrit par parties, horodatages décalés ; transcription trop courte refusée', async () => {
+    const mp3 = Buffer.alloc(2000000, 0xAB);
+    for (let i = 0; i < mp3.length; i += 1000) { mp3[i] = 0xFF; mp3[i + 1] = 0xFB; } // trames factices
+    // Durée de 50 min annoncée au navigateur pour le fichier importé
+    const withDuration = (page, seconds) => page.evaluate((sec) => {
+      const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      Object.defineProperty(HTMLMediaElement.prototype, 'duration', { configurable: true, get() { return window.__dur || NaN; } });
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', { configurable: true, get() { return src.get.call(this); }, set(v) { if (window.__dur) setTimeout(() => this.onloadedmetadata && this.onloadedmetadata(), 0); else src.set.call(this, v); } });
+      window.__dur = sec;
+    }, seconds);
+    const sizes = (g) => g.analyses.map(a => Math.round(a.contents[0].parts.find(p => p.inline_data).inline_data.data.length * 3 / 4));
+    let short = false;
+    const g = gemini({
+      analysis: () => short
+        ? { transcription: [{ speaker: 'A', timestamp: '00:10', text: 'Début.' }, { speaker: 'A', timestamp: '05:00', text: 'Puis le silence.' }] }
+        : { transcription: [{ speaker: 'A', timestamp: '00:10', text: 'Début de partie.' }, { speaker: 'B', timestamp: '12:00', text: 'Fin de partie.' }] },
+      synthesis: () => SUMMARY('Réunion longue.', [1])
+    });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: GEMINI });
+    await withDuration(page, 3000);
+    page.nextPrompt = 'Réunion longue';
+    let rec = await importAudio(page, { name: 'longue.mp3', mimeType: 'audio/mpeg', buffer: mp3 });
+    await page.evaluate(() => { window.__dur = 0; });
+    assert(rec.status === 'completed', `statut : ${rec.status} ${rec.error_message || ''}`);
+    // 3000 s → 4 parties d'environ un quart du fichier, chacune une requête
+    const sz = sizes(g);
+    assert(sz.length === 4 && sz.every(n => Math.abs(n - mp3.length / 4) < 5000) && Math.abs(sz.reduce((a, b) => a + b, 0) - mp3.length) < 10, `parties : ${sz}`);
+    const stamps = rec.transcription.map(s => s.timestamp).join(' ');
+    assert(stamps === '00:10 12:00 12:40 24:30 25:10 37:00 37:40 49:30', `horodatages : ${stamps}`);
+    assert(g.syntheses.length === 1 && JSON.stringify(g.syntheses[0]).includes('[25:10]'), 'synthèse sur la transcription complète');
+    // Parties qui s'arrêtent trop tôt : deuxième essai, puis erreur explicite (rien d'« analysé » à moitié)
+    short = true;
+    g.analyses.length = 0;
+    await page.click('#reprocessBtn');
+    await page.waitForFunction(() => state.activeRecording.status === 'error', null, { timeout: 15000 });
+    rec = await page.evaluate(() => state.activeRecording);
+    assert(/transcription incomplète pour la partie 1\/4 de la piste 1/.test(rec.error_message) && /05:00 alors que l'audio dure 12:30/.test(rec.error_message), `erreur : ${rec.error_message}`);
+    assert(g.analyses.length === 2, `essais de la partie 1 : ${g.analyses.length}`);
+    await context.close();
+
+    // Format non découpable (WAV) : une seule requête, et transcription tronquée détectée
+    const g2 = gemini({ analysis: () => ({ transcription: [{ speaker: 'A', timestamp: '00:00', text: 'Début.' }, { speaker: 'A', timestamp: '21:32', text: 'Merci.' }] }) });
+    const { context: c2, page: p2 } = await openApp(browser, base, { gemini: g2, config: GEMINI });
+    await withDuration(p2, 6903);
+    p2.nextPrompt = 'Réunion de 115 minutes';
+    const rec2 = await importAudio(p2, track('longue.wav'));
+    assert(rec2.status === 'error' && /s'arrête à 21:32 alors que l'audio dure 1:55:03/.test(rec2.error_message), `WAV tronqué : ${rec2.status} ${rec2.error_message}`);
+    await c2.close();
+  });
+
   await t.scenario('100 % sur site, 2 pistes : Whisper avec horodatages, synthèse sur les deux pistes', async () => {
     const w = whisper([
       [{ start: 0, text: 'Bonjour à tous.' }, { start: 4.2, text: 'On commence par le budget.' }, { start: 3725, text: 'Le budget est validé.' }],
