@@ -2024,6 +2024,70 @@ function updateDownloadAudioBtn() {
     ? `<span class="wide-sm">Télécharger la piste ${state.activeFileIndex + 1}</span><span class="narrow-sm">Piste ${state.activeFileIndex + 1}</span>${escapeHtml(suffix)}`
     : `<span class="wide-sm">Télécharger l’audio</span><span class="narrow-sm">Audio</span>${escapeHtml(suffix)}`;
   btn.disabled = !files.length && !rec.filename;
+  // WAV : proposé quand le fichier n'est pas déjà un WAV
+  const wav = document.getElementById('downloadWavBtn');
+  if (wav) {
+    wav.classList.toggle('hidden', format === 'WAV');
+    wav.disabled = btn.disabled;
+  }
+}
+
+/** Audio décodé puis réécrit en WAV (16 kHz, mono, 16 bits) : format lu par tous les outils. */
+async function audioToWav(blob) {
+  const rate = 16000;
+  const audio = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await blob.arrayBuffer());
+  const channels = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
+  const total = audio.length;
+  const header = new DataView(new ArrayBuffer(44));
+  const text = (o, s) => { for (let i = 0; i < s.length; i++) header.setUint8(o + i, s.charCodeAt(i)); };
+  text(0, 'RIFF'); header.setUint32(4, 36 + total * 2, true); text(8, 'WAVE'); text(12, 'fmt ');
+  header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true);
+  header.setUint32(24, rate, true); header.setUint32(28, rate * 2, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true);
+  text(36, 'data'); header.setUint32(40, total * 2, true);
+  const parts = [header.buffer];
+  const step = rate * 30;
+  for (let i = 0; i < total; i += step) {
+    const n = Math.min(step, total - i);
+    const pcm = new Int16Array(n);
+    for (let k = 0; k < n; k++) {
+      let v = 0;
+      for (const ch of channels) v += ch[i + k] / channels.length;
+      pcm[k] = Math.max(-1, Math.min(1, v)) * 0x7FFF;
+    }
+    parts.push(pcm.buffer);
+  }
+  return new Blob(parts, { type: 'audio/wav' });
+}
+
+async function downloadCurrentAudioAsWav() {
+  const rec = state.activeRecording;
+  if (!rec) return;
+  const files = rec.files || [];
+  const file = files[state.activeFileIndex] || files[0];
+  const filename = file ? file.filename : rec.filename;
+  const source = await VoxLocal.audioBlob(filename);
+  if (!source) { showToast('Fichier audio introuvable dans ce navigateur', '⚠️'); return; }
+  const btn = document.getElementById('downloadWavBtn');
+  btn.disabled = true;
+  showToast('Conversion en WAV en cours (quelques secondes, plus pour un long enregistrement)…', '⏳');
+  try {
+    const wav = await audioToWav(source);
+    let name = safeFileName(rec.title, 'Enregistrement');
+    if (files.length > 1) name += ` - piste ${state.activeFileIndex + 1} - ${safeFileName(String(file.original_name || '').replace(/\.[^.]+$/, ''), 'audio')}`;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(wav);
+    link.download = `${name}.wav`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    showToast(`Téléchargement : ${link.download}`, '⬇️');
+  } catch (err) {
+    console.warn('[Audio] conversion WAV impossible', err);
+    showToast('Conversion en WAV impossible pour ce fichier', '⚠️');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function downloadCurrentAudio() {
@@ -2834,6 +2898,7 @@ function setupEventListeners() {
   elements.exportMarkdownBtn.addEventListener('click', exportAsMarkdown);
   elements.copyTranscriptBtn.addEventListener('click', copyTranscriptOnly);
   document.getElementById('downloadAudioBtn').addEventListener('click', downloadCurrentAudio);
+  document.getElementById('downloadWavBtn').addEventListener('click', downloadCurrentAudioAsWav);
   document.getElementById('analysisProgressDownload').addEventListener('click', downloadCurrentAudio);
 
   // Actions du plan cochées : enregistrées dans la base locale

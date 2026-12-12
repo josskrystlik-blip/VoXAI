@@ -2003,6 +2003,13 @@ ${EDIT_RULE}`;
       blobUrls.set(filename, u);
       return u;
     },
+    /** Fichier audio stocké (Blob), ou null. */
+    async audioBlob(filename) {
+      if (!filename) return null;
+      const db = await openDB();
+      const f = await reqP(db.transaction('files').objectStore('files').index('filename').get(filename));
+      return f ? f.blob : null;
+    },
     async storageEstimate() {
       return navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null;
     }
