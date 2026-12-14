@@ -11,7 +11,7 @@ const { AUDIO, startServer, createRunner, assert, launchBrowser, gemini } = requ
 const CONFIG = { provider: 'gemini', gemini_api_key: 'cle-test' };
 
 async function open(browser, base, contextOptions) {
-  const context = await browser.newContext({ ...contextOptions, serviceWorkers: 'block' });
+  const context = await browser.newContext({ locale: 'fr-FR', ...contextOptions, serviceWorkers: 'block' });
   const g = gemini();
   await context.route('**/*', r => {
     const u = new URL(r.request().url());

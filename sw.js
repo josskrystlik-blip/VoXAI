@@ -11,7 +11,7 @@
 const VERSION = 'v1.14.4';
 const CACHE = `voxai-${VERSION}`;
 const APP_FILES = [
-  './', 'index.html', 'theme-init.js', 'db.js', 'app.js', 'series.js', 'live.js', 'confluence.js', 'onboarding.js',
+  './', 'index.html', 'theme-init.js', 'i18n.js', 'lang/en.js', 'db.js', 'app.js', 'series.js', 'live.js', 'confluence.js', 'onboarding.js',
   'style.css', 'vendor/tailwind.css', 'vendor/fonts.css',
   'vendor/fonts/plus-jakarta-sans-latin-wght-normal.woff2', 'vendor/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2',
   'vendor/fonts/jetbrains-mono-latin-wght-normal.woff2', 'vendor/fonts/jetbrains-mono-latin-ext-wght-normal.woff2',

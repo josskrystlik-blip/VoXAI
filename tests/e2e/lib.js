@@ -182,10 +182,10 @@ function fakeSpeechRecognition() {
  * Ouvre l'application dans un contexte isolé.
  * options : servers { hôte: gestionnaire }, gemini (simulateur), config (réglages enregistrés avant
  * rechargement), defaults (voxai-defaults.json de l'administrateur), onboarded, serviceWorkers,
- * speech (reconnaissance vocale simulée), clipboard.
+ * speech (reconnaissance vocale simulée), clipboard, locale (langue du navigateur ; fr-FR par défaut).
  */
-async function openApp(browser, baseUrl, { servers = {}, gemini: gem = null, config = null, defaults = null, onboarded = true, serviceWorkers = 'block', speech = false, mailTarget = 'desktop' } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 950 }, acceptDownloads: true, serviceWorkers, permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
+async function openApp(browser, baseUrl, { servers = {}, gemini: gem = null, config = null, defaults = null, onboarded = true, serviceWorkers = 'block', speech = false, locale = 'fr-FR', mailTarget = 'desktop' } = {}) {
+  const context = await browser.newContext({ locale, viewport: { width: 1360, height: 950 }, acceptDownloads: true, serviceWorkers, permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
   const blocked = [];
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());

@@ -60,7 +60,7 @@
   /** Titre proposé : « <série> — <date> » quand une série est choisie. */
   function defaultTitle() {
     const s = get(selectedId());
-    return s ? `${s.name} — ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}` : '';
+    return s ? `${s.name} — ${new Date().toLocaleDateString(VoxI18n.locale, { day: 'numeric', month: 'long', year: 'numeric' })}` : '';
   }
 
   function matchesFilter(rec) {
@@ -94,7 +94,7 @@
   function buildParticipantsEmail(rec, series) {
     const s = rec.summary || {};
     const text = (i) => (i && typeof i === 'object') ? (i.text || '') : String(i ?? '');
-    const date = new Date(rec.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const date = new Date(rec.created_at).toLocaleDateString(VoxI18n.locale, { day: 'numeric', month: 'long', year: 'numeric' });
     const lines = ['Bonjour à tous,', '', `Voici le compte rendu de la réunion « ${series.name} » du ${date}.`, ''];
     if (s.executive) lines.push('**Résumé**', s.executive, '');
     const decisions = (s.decisions || []).map(text).filter(Boolean);
@@ -252,7 +252,7 @@
   // ==========================================================================
 
   const F = { seriesId: '', data: null, tab: 'actions', followup: [] };
-  const fmtDate = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const fmtDate = (iso) => new Date(iso).toLocaleDateString(VoxI18n.locale, { day: 'numeric', month: 'long', year: 'numeric' });
   const actionKey = (recId, task) => `${recId}\u0000${task}`;
 
   async function fetchActions(seriesId) {

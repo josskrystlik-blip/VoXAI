@@ -241,6 +241,8 @@ async function loadConfig() {
   try {
     const res = await fetch('/api/config');
     state.config = await res.json();
+    // Langue de l'interface : réglage de l'utilisateur, sinon celui de l'administrateur, sinon le navigateur
+    if (window.VoxI18n) VoxI18n.setLanguage(state.config.ui_language || '');
     updateProviderBadge();
   } catch (err) {
     console.error('Erreur chargement config:', err);
@@ -296,6 +298,10 @@ function openSettingsModal() {
   elements.onPremSttUrl.value = state.config.on_prem_stt_url || 'http://localhost:8000/v1';
   elements.onPremSttModel.value = state.config.on_prem_stt_model || 'whisper-1';
   elements.orgNameInput.value = state.config.org_name || '';
+  const langSelect = document.getElementById('uiLanguageSelect');
+  langSelect.innerHTML = [['', 'Automatique (langue du navigateur)'], ...VoxI18n.available().map(l => [l.code, l.name])]
+    .map(([code, name]) => `<option value="${code}">${escapeHtml(name)}</option>`).join('');
+  langSelect.value = state.config.ui_language || '';
   elements.onPremSttApiKey.value = state.config.on_prem_stt_api_key || '';
   elements.diarizationEnabled.checked = /^(1|true|yes|oui)$/i.test(String(state.config.diarization_enabled));
   elements.diarizationUrl.value = state.config.diarization_url || '';
@@ -441,6 +447,7 @@ function readAiForm() {
     on_prem_stt_url: elements.onPremSttUrl.value.trim(),
     on_prem_stt_model: elements.onPremSttModel.value.trim() || 'whisper-1',
     org_name: elements.orgNameInput.value.trim().slice(0, 100),
+    ui_language: document.getElementById('uiLanguageSelect').value,
     on_prem_stt_api_key: elements.onPremSttApiKey.value.trim(),
     diarization_enabled: elements.diarizationEnabled.checked,
     diarization_url: elements.diarizationUrl.value.trim(),
@@ -546,6 +553,7 @@ async function saveSettings() {
     const data = await res.json();
     if (data.success) {
       state.config = { ...state.config, ...payload };
+      if (window.VoxI18n) VoxI18n.setLanguage(state.config.ui_language || '');
       updateProviderBadge();
       document.dispatchEvent(new CustomEvent('voxai:config-changed'));
       closeSettingsModal();
@@ -959,7 +967,7 @@ async function handleRecordingStopped() {
   const duration = state.recordElapsedSec;
   const customTitle = elements.recordTitleInput.value.trim()
     || (window.VoxSeries && VoxSeries.defaultTitle())
-    || 'Conversation du ' + new Date().toLocaleDateString('fr-FR');
+    || VoxI18n.t('Conversation du {0}', new Date().toLocaleDateString(VoxI18n.locale));
 
   const meetingContext = elements.recordContextInput.value.trim();
   const liveText = state.liveText || '';
@@ -1196,7 +1204,7 @@ function renderRecordingDetails() {
   const fileCount = files.length || 1;
 
   elements.detailTitle.textContent = rec.title;
-  elements.detailDate.textContent = new Date(rec.created_at).toLocaleDateString('fr-FR', {
+  elements.detailDate.textContent = new Date(rec.created_at).toLocaleDateString(VoxI18n.locale, {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
   });
   elements.detailDuration.textContent = formatDuration(rec.duration || 0);
@@ -1353,8 +1361,8 @@ function deadlineInfo(deadline, status) {
   today.setHours(0, 0, 0, 0);
   const sameYear = date.getFullYear() === today.getFullYear();
   return {
-    label: date.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) }),
-    long: date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+    label: date.toLocaleDateString(VoxI18n.locale, { weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) }),
+    long: date.toLocaleDateString(VoxI18n.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
     overdue: status !== 'done' && date < today,
     iso: raw
   };
@@ -3186,7 +3194,7 @@ function parseTimestamp(ts) {
 function formatSimpleDate(isoStr) {
   if (!isoStr) return '';
   const d = new Date(isoStr);
-  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  return d.toLocaleDateString(VoxI18n.locale, { day: 'numeric', month: 'short' });
 }
 
 function formatBytes(bytes) {

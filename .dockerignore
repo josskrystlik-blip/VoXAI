@@ -13,6 +13,8 @@
 !manifest.webmanifest
 !icons/**
 !theme-init.js
+!i18n.js
+!lang/**
 !docker/20-voxai-security.sh
 !vendor/**
 !docker/40-voxai-confluence.sh
