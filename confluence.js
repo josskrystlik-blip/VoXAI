@@ -206,26 +206,28 @@
   }
 
   /** Émoticônes Confluence (macro native, affichée partout) plutôt que des emojis. */
+  const T = (fr, ...a) => (window.VoxI18n ? VoxI18n.t(fr, ...a) : fr.replace(/\{(\d+)\}/g, (_, n) => a[n]));
+  const LOC = () => (window.VoxI18n ? VoxI18n.locale : 'fr-FR');
   const icon = (name) => `<ac:emoticon ac:name="${name}" />`;
 
   function transcriptFileName(rec) {
-    return `Transcription - ${safeFileName(rec.title, 'Enregistrement')}.txt`;
+    return `${T('Transcription')} - ${safeFileName(rec.title, T('Enregistrement'))}.txt`;
   }
 
   /** Transcription intégrale en texte brut (pièce jointe). */
   function transcriptText(rec) {
     const multi = rec.files && rec.files.length > 1;
-    const date = new Date(rec.created_at).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
+    const date = new Date(rec.created_at).toLocaleString(LOC(), { dateStyle: 'long', timeStyle: 'short' });
     const head = [
-      `Transcription intégrale — ${rec.title}`,
-      `Enregistrement du ${date}, durée ${formatDuration(rec.duration || 0)}`,
-      ...(multi ? [`Fichiers audio : ${rec.files.map((f, i) => `piste ${i + 1} = ${f.original_name}`).join(' ; ')}`] : []),
-      'Générée par VoxAI.',
+      T('Transcription intégrale — {0}', rec.title),
+      T('Enregistrement du {0}, durée {1}', date, formatDuration(rec.duration || 0)),
+      ...(multi ? [T('Fichiers audio : {0}', rec.files.map((f, i) => T('piste {0} = {1}', i + 1, f.original_name)).join(' ; '))] : []),
+      T('Générée par VoxAI.'),
       ''
     ];
     const lines = (Array.isArray(rec.transcription) ? rec.transcription : []).map(t => {
-      const ts = multi ? `Piste ${t.file_index || 1} • ${t.timestamp || '00:00'}` : (t.timestamp || '00:00');
-      return `[${ts}] ${t.speaker || 'Orateur'} : ${t.text || ''}`;
+      const ts = multi ? `${T('Piste')} ${t.file_index || 1} • ${t.timestamp || '00:00'}` : (t.timestamp || '00:00');
+      return `[${ts}] ${t.speaker || T('Orateur')} : ${t.text || ''}`;
     });
     return '\ufeff' + [...head, ...lines].join('\r\n') + '\r\n'; // BOM + CRLF : lisible tel quel sous Windows
   }
@@ -233,19 +235,19 @@
   function buildStorage(rec, { includeTranscript = true, attachTranscript = false } = {}) {
     const s = rec.summary || {};
     const text = (it) => (it && typeof it === 'object') ? (it.text || '') : String(it ?? '');
-    const date = new Date(rec.created_at).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
+    const date = new Date(rec.created_at).toLocaleString(LOC(), { dateStyle: 'long', timeStyle: 'short' });
     const multi = rec.files && rec.files.length > 1;
-    let h = `<p><em>Compte rendu généré par VoxAI — enregistrement du ${x(date)}, durée ${x(formatDuration(rec.duration || 0))}${multi ? `, ${rec.files.length} fichiers audio` : ''}.</em></p>`;
+    let h = `<p><em>${x(T('Compte rendu généré par VoxAI — enregistrement du {0}, durée {1}', date, formatDuration(rec.duration || 0)))}${multi ? x(T(', {0} fichiers audio', rec.files.length)) : ''}.</em></p>`;
 
-    if (s.executive) h += `<h2>Résumé</h2><p>${x(s.executive)}</p>`;
+    if (s.executive) h += `<h2>${x(T('Résumé'))}</h2><p>${x(s.executive)}</p>`;
 
     const decisions = s.decisions || [];
-    if (decisions.length) h += `<h2>Décisions</h2><ul>${decisions.map(d => `<li>${x(text(d))}</li>`).join('')}</ul>`;
+    if (decisions.length) h += `<h2>${x(T('Décisions'))}</h2><ul>${decisions.map(d => `<li>${x(text(d))}</li>`).join('')}</ul>`;
 
     const actions = s.action_items || [];
     if (actions.length) {
-      h += `<h2>Plan d'action</h2><ac:task-list>${actions.map(a => {
-        const meta = [a.assignee ? `responsable : ${x(a.assignee)}` : '', a.deadline ? `échéance : ${x(deadlineInfo(a.deadline).long)}` : ''].filter(Boolean).join(' — ');
+      h += `<h2>${x(T('Plan d’action'))}</h2><ac:task-list>${actions.map(a => {
+        const meta = [a.assignee ? `${x(T('responsable : {0}', a.assignee))}` : '', a.deadline ? `${x(T('échéance : {0}', deadlineInfo(a.deadline).long))}` : ''].filter(Boolean).join(' — ');
         return `<ac:task><ac:task-status>${a.status === 'done' ? 'complete' : 'incomplete'}</ac:task-status><ac:task-body>${x(a.task)}${meta ? ` — ${meta}` : ''}</ac:task-body></ac:task>`;
       }).join('')}</ac:task-list>`;
     }
@@ -253,23 +255,23 @@
     // Phase 2 : actions des réunions précédentes dont il a été question
     const followup = (s.action_followup || []).filter(f => f && f.task);
     if (followup.length) {
-      h += `<h2>Suivi des actions précédentes</h2><ul>${followup.map(f =>
-        `<li>${f.status === 'done' ? `${icon('tick')} Terminée` : `${icon('information')} En cours`} — ${x(f.task)}${f.assignee ? ` (${x(f.assignee)})` : ''}${f.note ? ` : ${x(f.note)}` : ''}</li>`).join('')}</ul>`;
+      h += `<h2>${x(T('Suivi des actions précédentes'))}</h2><ul>${followup.map(f =>
+        `<li>${f.status === 'done' ? `${icon('tick')} ${x(T('Terminée'))}` : `${icon('information')} ${x(T('En cours'))}`} — ${x(f.task)}${f.assignee ? ` (${x(f.assignee)})` : ''}${f.note ? ` : ${x(f.note)}` : ''}</li>`).join('')}</ul>`;
     }
 
     const keyPoints = s.key_points || [];
-    if (keyPoints.length) h += `<h2>Points clés</h2><ul>${keyPoints.map(k => `<li>${x(text(k))}</li>`).join('')}</ul>`;
+    if (keyPoints.length) h += `<h2>${x(T('Points clés'))}</h2><ul>${keyPoints.map(k => `<li>${x(text(k))}</li>`).join('')}</ul>`;
 
     const transcription = Array.isArray(rec.transcription) ? rec.transcription : [];
     if (attachTranscript && transcription.length) {
-      h += `<p>Transcription intégrale en pièce jointe : <ac:link><ri:attachment ri:filename="${x(transcriptFileName(rec))}" /></ac:link></p>`;
+      h += `<p>${x(T('Transcription intégrale en pièce jointe :'))} <ac:link><ri:attachment ri:filename="${x(transcriptFileName(rec))}" /></ac:link></p>`;
     }
     if (includeTranscript && transcription.length) {
       const lines = transcription.map(t => {
-        const ts = multi ? `Piste ${t.file_index || 1} • ${t.timestamp || '00:00'}` : (t.timestamp || '00:00');
-        return `<p><strong>[${x(ts)}] ${x(t.speaker || 'Orateur')} :</strong> ${x(t.text)}</p>`;
+        const ts = multi ? `${T('Piste')} ${t.file_index || 1} • ${t.timestamp || '00:00'}` : (t.timestamp || '00:00');
+        return `<p><strong>[${x(ts)}] ${x(t.speaker || T('Orateur'))} :</strong> ${x(t.text)}</p>`;
       }).join('');
-      h += `<h2>Transcription</h2><ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">Afficher la transcription intégrale</ac:parameter><ac:rich-text-body>${lines}</ac:rich-text-body></ac:structured-macro>`;
+      h += `<h2>${x(T('Transcription'))}</h2><ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">${x(T('Afficher la transcription intégrale'))}</ac:parameter><ac:rich-text-body>${lines}</ac:rich-text-body></ac:structured-macro>`;
     }
     return h;
   }
@@ -491,8 +493,8 @@
     $('cfPublishBtn').classList.toggle('hidden', !isConfigured(ui.cfg));
     $('cfNoSummary').classList.toggle('hidden', pick || !!rec.summary);
     if (!pick) {
-      const date = new Date(rec.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-      $('cfTitle').value = series ? `${series.name} — ${date}` : (rec.title || 'Compte rendu');
+      const date = new Date(rec.created_at).toLocaleDateString(LOC(), { day: 'numeric', month: 'long', year: 'numeric' });
+      $('cfTitle').value = series ? `${series.name} — ${date}` : (rec.title || T('Compte rendu'));
       document.querySelector('input[name="cfAction"][value="create"]').checked = true;
     }
     updateActionUI();

@@ -71,6 +71,17 @@ const bodyText = (page) => page.evaluate(() => document.body.innerText);
     await context.close();
   });
 
+  await t.scenario('Page Confluence publiée : titres et libellés dans la langue de l’interface', async () => {
+    const rec = { title: 'Revue', created_at: '2026-11-27T10:00:00Z', duration: 90, summary: { executive: 'Résumé', decisions: ['D1'], key_points: ['P1'], action_items: [{ task: 'Envoyer', assignee: 'Bob', deadline: '2026-12-01', status: 'open' }] }, transcription: [{ timestamp: '00:01', speaker: 'Bob', text: 'Salut' }], files: [{}] };
+    for (const [locale, has, hasNot] of [['en-GB', ['<h2>Summary</h2>', '<h2>Decisions</h2>', '<h2>Action plan</h2>', 'owner: Bob'], ['<h2>Résumé</h2>', 'responsable']], ['fr-FR', ['<h2>Résumé</h2>', '<h2>Décisions</h2>', '<h2>Plan d’action</h2>', 'responsable : Bob'], ['<h2>Summary</h2>']]]) {
+      const { context, page } = await openApp(browser, base, { config: GEMINI, locale });
+      const html = await page.evaluate((r) => VoxConfluence.buildStorage(r), rec);
+      for (const h of has) assert(html.includes(h), `${locale} : « ${h} » absent`);
+      for (const h of hasNot) assert(!html.includes(h), `${locale} : « ${h} » ne devrait pas figurer`);
+      await context.close();
+    }
+  });
+
   await t.scenario('Fichier lang/en.js : mêmes marqueurs que le français', async () => {
     const src = fs.readFileSync(path.join(__dirname, '..', '..', 'lang', 'en.js'), 'utf8');
     let dict;
