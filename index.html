@@ -181,7 +181,7 @@
             <input type="text" id="recordTitleInput" placeholder="Titre de la conversation (ex: Point Projet, Débat...)" class="w-full bg-slate-900/50 border border-white/10 rounded-2xl px-5 py-3 text-center text-sm font-medium text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500/70 focus:bg-slate-900/80 shadow-lg transition">
           </div>
           <div class="w-full max-w-md">
-            <textarea id="recordContextInput" rows="2" maxlength="2000" aria-label="Contexte de la réunion" placeholder="Contexte (facultatif) : qui est là, pour quelle organisation, qui est absent… ex. Airbus : Adrien et Eric. Stormshield : Jocelyn. Rémi absent." class="w-full bg-slate-900/50 border border-white/10 rounded-2xl px-4 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+            <textarea id="recordContextInput" rows="2" maxlength="2000" aria-label="Contexte de la réunion" placeholder="Contexte (facultatif) : qui est là, pour quelle organisation, qui est absent… " class="w-full bg-slate-900/50 border border-white/10 rounded-2xl px-4 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
           </div>
 
           <!-- Source audio : micro seul, ou micro + son de la visioconférence (même poste) -->
@@ -620,7 +620,7 @@
         <!-- Notre organisation : point de vue des comptes rendus -->
         <div>
           <label for="orgNameInput" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Mon organisation</label>
-          <input type="text" id="orgNameInput" maxlength="100" placeholder="ex. Stormshield" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500" autocomplete="off">
+          <input type="text" id="orgNameInput" maxlength="100" placeholder="ex. ACME" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500" autocomplete="off">
           <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">Les synthèses sont rédigées de son point de vue : ce qui la concerne, ses engagements et ce que les autres parties attendent d’elle. Laissez vide pour une synthèse neutre.</p>
         </div>
 
@@ -900,7 +900,7 @@
           <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.14.0</span> — Contexte de la réunion et point de vue de votre organisation <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
           <p class="text-[11px] text-slate-500 mb-1.5">14 décembre 2026</p>
           <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
-            <li>Nouveau champ « Contexte » avant l’enregistrement ou l’import : qui est là, pour quelle organisation, qui est absent (ex. « Airbus : Adrien et Eric. Stormshield : Jocelyn. Rémi absent »). L’IA s’en sert pour nommer les orateurs et rédiger le compte rendu.</li>
+            <li>Nouveau champ « Contexte » avant l’enregistrement ou l’import : qui est là, pour quelle organisation, qui est absent. L’IA s’en sert pour nommer les orateurs et rédiger le compte rendu.</li>
             <li>Le contexte se modifie dans la fiche de l’enregistrement ; « Relancer IA » en tient compte.</li>
             <li>Paramètres → « Mon organisation » : les synthèses sont rédigées de son point de vue (ses engagements, ses actions, ce que les autres parties attendent d’elle). Laissez vide pour une synthèse neutre.</li>
           </ul>
