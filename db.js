@@ -36,6 +36,7 @@
     language_hint: 'fr',
     diarization_enabled: false, // séparation des voix par un service sur site (facultatif)
     diarization_url: '',
+    ui_language: '', // langue de l'interface : vide = celle du navigateur
     org_name: '' // organisation de l'utilisateur : point de vue des synthèses
   };
 
@@ -422,6 +423,10 @@
     return lines.length ? `\n\nContexte de la série « ${ctx.name} » :\n- ${lines.join('\n- ')}` : '';
   }
 
+  // Langue des comptes rendus : celle de la réunion (et non celle de l'interface)
+  const SUMMARY_LANG = "\n\nLangue : rédige le titre, la synthèse, les décisions et les actions dans la langue principalement parlée dans la réunion (si plusieurs langues sont parlées, dans la plus présente), sans traduire les citations.";
+  const CHAT_LANG = "\nRéponds dans la langue utilisée par l'utilisateur dans sa question. Pour un e-mail ou un compte rendu, utilise la langue de la réunion concernée.";
+
   /**
    * Contexte saisi par l'utilisateur pour cette réunion (qui est là, pour quelle organisation, qui est
    * absent) et point de vue de son organisation. `forSummary` : consignes de rédaction en plus.
@@ -509,7 +514,7 @@ Règles impératives :
 4. ${REFS_RULE}
 5. Réponds UNIQUEMENT avec le JSON pur.`;
 
-    const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) + contextHint(ctx) + followupHint(ctx) + dateHint(ctx) }, ...(await audioParts(audioFiles, 'ENREGISTREMENT'))];
+    const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) + contextHint(ctx) + SUMMARY_LANG + followupHint(ctx) + dateHint(ctx) }, ...(await audioParts(audioFiles, 'ENREGISTREMENT'))];
     // Réponse illisible (JSON mal formé) : un nouvel essai avant d'abandonner
     let lastErr;
     for (const temperature of [0.2, 0.5]) {
@@ -938,7 +943,7 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
     const coverage = multi
       ? `\n\nLa réunion comporte ${audioFiles.length} pistes audio (${filesDesc}). La synthèse doit couvrir TOUTES les pistes, de façon consolidée : n'omets aucun sujet, décision ni action, quelle que soit la piste où il apparaît.`
       : '';
-    const context = seriesHint(ctx) + contextHint(ctx) + followupHint(ctx) + dateHint(ctx);
+    const context = seriesHint(ctx) + contextHint(ctx) + SUMMARY_LANG + followupHint(ctx) + dateHint(ctx);
     const lines = numberedLines(transcription, multi);
     const total = lines.reduce((n, l) => n + l.line.length + 1, 0);
     const schema = `{
@@ -1108,7 +1113,7 @@ ${rec.transcription ? JSON.stringify(rec.transcription) : ''}
 === SYNTHÈSE DE L'ENREGISTREMENT ===
 ${rec.summary ? JSON.stringify(rec.summary) : ''}
 ${await seriesHistoryBlock(rec)}
-Réponds de manière précise, concise et serviable en te basant sur ce qui a été dit. Si l'information ne figure pas dans l'enregistrement, mentionne-le poliment.
+Réponds de manière précise, concise et serviable en te basant sur ce qui a été dit. Si l'information ne figure pas dans l'enregistrement, mentionne-le poliment.${CHAT_LANG}
 
 ${EMAIL_RULE}
 
@@ -1164,7 +1169,7 @@ Réponds de manière précise et concise en t'appuyant uniquement sur ces enregi
 
 ${EMAIL_RULE}
 
-${EDIT_RULE}`;
+${EDIT_RULE}${CHAT_LANG}`;
     return chatLLM(cfg, system, history, userMsg, "Compris, je réponds à vos questions sur l'ensemble de vos enregistrements.");
   }
 

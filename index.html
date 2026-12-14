@@ -17,6 +17,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https: http:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <!-- Thème appliqué avant l'affichage (évite un flash) -->
   <script src="theme-init.js"></script>
+  <script src="i18n.js"></script>
+  <script src="lang/en.js"></script>
   <meta name="color-scheme" content="dark light">
   <!-- Styles et polices servis localement : aucune ressource externe, l'interface fonctionne sans Internet -->
   <link rel="stylesheet" href="vendor/fonts.css">
@@ -622,6 +624,12 @@
           <label for="orgNameInput" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Mon organisation</label>
           <input type="text" id="orgNameInput" maxlength="100" placeholder="ex. ACME" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500" autocomplete="off">
           <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">Les synthèses sont rédigées de son point de vue : ce qui la concerne, ses engagements et ce que les autres parties attendent d’elle. Laissez vide pour une synthèse neutre.</p>
+        </div>
+
+        <!-- Langue de l'interface -->
+        <div>
+          <label for="uiLanguageSelect" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Langue de l'interface</label>
+          <select id="uiLanguageSelect" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"></select>
         </div>
 
         <!-- Provider Switcher Tabs -->

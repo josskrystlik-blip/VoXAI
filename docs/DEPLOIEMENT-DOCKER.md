@@ -142,6 +142,7 @@ Même sans politique imposée, VoxAI est **100 % sur site par défaut** dès que
 | `VOXAI_DIARIZATION_URL` | Service de séparation des voix (facultatif, voir §6.4) | `https://voix.entreprise.fr` |
 | `VOXAI_DIARIZATION` | `true` : séparation des voix activée par défaut pour les utilisateurs (nécessite `VOXAI_DIARIZATION_URL`) | `true` |
 | `VOXAI_LANGUAGE` | Langue des réunions | `fr` |
+| `VOXAI_UI_LANGUAGE` | Langue de l'interface (`fr`, `en`) ; vide = langue du navigateur. Les textes générés par l'IA suivent la langue parlée dans la réunion. | *(vide)* |
 | `VOXAI_CONFLUENCE_URL` | URL Confluence préremplie, appelée directement par le navigateur (CORS requis) | `https://confluence.entreprise.fr` |
 | `CONFLUENCE_URL` | Active le **relais** `/confluence/` vers cette instance (pas de CORS, voir §6.3) | `https://confluence.entreprise.fr` |
 | `VOXAI_CSP_CONNECT_SRC` | Serveurs joignables par le navigateur ; remplace le calcul automatique | `'self' https://ia.entreprise.fr` |

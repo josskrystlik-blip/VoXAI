@@ -204,7 +204,7 @@ const SUMMARY = {
 const CONFIG = { gemini_api_key: 'cle-test', confluence_url: CF_BASE, confluence_auth: 'pat', confluence_token: 'pat-secret' };
 
 async function openApp(browser, baseUrl, fake, { config = CONFIG, analysis = SUMMARY } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 950 }, acceptDownloads: true, serviceWorkers: 'block' });
+  const context = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1360, height: 950 }, acceptDownloads: true, serviceWorkers: 'block' });
   const blocked = [];
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());

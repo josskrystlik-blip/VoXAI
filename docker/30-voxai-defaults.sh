@@ -30,6 +30,7 @@ add on_prem_stt_api_key "${VOXAI_STT_API_KEY:-}"
 add diarization_url   "${VOXAI_DIARIZATION_URL:-}"
 add diarization_enabled "${VOXAI_DIARIZATION:-}"
 add language_hint     "${VOXAI_LANGUAGE:-}"
+add ui_language       "${VOXAI_UI_LANGUAGE:-}"
 add confluence_url    "${VOXAI_CONFLUENCE_URL:-}"
 
 case "$(echo "${VOXAI_DISABLE_CLOUD:-false}" | tr 'A-Z' 'a-z')" in
