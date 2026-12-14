@@ -194,7 +194,16 @@
     text = text.trim();
     const s = text.indexOf('{'), e = text.lastIndexOf('}');
     if (s !== -1 && e !== -1) text = text.slice(s, e + 1);
-    return JSON.parse(text);
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      // Erreurs courantes des modèles : horodatage sans guillemets (00:12), virgule en trop
+      const fixed = text
+        .replace(/("timestamp"\s*:\s*)(\d[\d:.,]*)(?=\s*[,}])/g, '$1"$2"')
+        .replace(/,(\s*[}\]])/g, '$1');
+      if (fixed === text) throw err;
+      try { return JSON.parse(fixed); } catch { throw err; }
+    }
   }
 
   function json(status, data) {
@@ -501,11 +510,16 @@ Règles impératives :
 5. Réponds UNIQUEMENT avec le JSON pur.`;
 
     const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) + contextHint(ctx) + followupHint(ctx) + dateHint(ctx) }, ...(await audioParts(audioFiles, 'ENREGISTREMENT'))];
-    const { text } = await geminiGenerate(cfg, {
-      contents: [{ parts }],
-      generationConfig: { temperature: 0.2, response_mime_type: 'application/json' }
-    }, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], 180000);
-    return cleanJson(text);
+    // Réponse illisible (JSON mal formé) : un nouvel essai avant d'abandonner
+    let lastErr;
+    for (const temperature of [0.2, 0.5]) {
+      const { text } = await geminiGenerate(cfg, {
+        contents: [{ parts }],
+        generationConfig: { temperature, response_mime_type: 'application/json' }
+      }, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], 180000);
+      try { return cleanJson(text); } catch (err) { lastErr = err; }
+    }
+    throw lastErr;
   }
 
   /**
