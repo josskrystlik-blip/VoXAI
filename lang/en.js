@@ -778,4 +778,8 @@ VoxI18n.register('en', 'English', {
   "⏰ En retard": "⏰ Overdue",
   "Nom": "Name",
   "prenom.nom@entreprise.fr": "first.last@company.com",
+  "Interface en anglais": "English interface",
+  "L’interface existe maintenant en anglais : automatique selon la langue du navigateur, ou au choix dans Paramètres › Langue de l’interface. Les écrans principaux sont traduits (enregistreur, fiche, liste, Paramètres, assistant) ; les autres suivront.": "The interface is now available in English: automatic from the browser language, or your choice in Settings › Interface language. The main screens are translated (recorder, meeting view, list, Settings, assistant); the others will follow.",
+  "Les synthèses, titres et réponses de l’IA restent rédigés dans la langue parlée pendant la réunion, quelle que soit la langue de l’interface.": "Summaries, titles and AI replies are still written in the language spoken in the meeting, whatever the interface language.",
+  "Docker : la variable VOXAI_UI_LANGUAGE (fr ou en) fixe la langue de l’interface pour tous les utilisateurs.": "Docker: the VOXAI_UI_LANGUAGE variable (fr or en) sets the interface language for all users.",
 });
