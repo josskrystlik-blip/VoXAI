@@ -16,7 +16,7 @@ const { AUDIO, startServer, createRunner, assert, launchBrowser, gemini, openApp
 const wav = fs.readFileSync(AUDIO);
 const track = (name) => ({ name, mimeType: 'audio/wav', buffer: wav });
 const GEMINI = { provider: 'gemini', gemini_api_key: 'cle-test' };
-const CONTEXT = 'Airbus : Adrien et Eric. Stormshield : Jocelyn. Rémi absent.';
+const CONTEXT = 'Acme : Alice et Bruno. Globex : Claire. Hugo absent.';
 const prompt = (body) => body.contents[0].parts.map(p => p.text || '').join('\n');
 /** Attend qu'une condition (côté test) devienne vraie. */
 async function until(cond, ms = 15000) {
@@ -33,24 +33,24 @@ const SUMMARY = (executive) => ({ title: 'Revue', summary: { executive, executiv
 
   await t.scenario('Contexte saisi avant la réunion : transmis à l’analyse, conservé, modifiable puis appliqué à la relance', async () => {
     const g = gemini();
-    const { context, page } = await openApp(browser, base, { gemini: g, config: { ...GEMINI, org_name: 'Stormshield' } });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: { ...GEMINI, org_name: 'Globex' } });
     await page.fill('#recordContextInput', CONTEXT);
-    page.nextPrompt = 'Revue Airbus';
+    page.nextPrompt = 'Revue Acme';
     let rec = await importAudio(page, track('revue.wav'));
     assert(rec.status === 'completed' && rec.context === CONTEXT, `statut ${rec.status}, contexte « ${rec.context} »`);
     assert(await page.inputValue('#recordContextInput') === '', 'champ du contexte non vidé après l’envoi');
     let p = prompt(g.analyses[0]);
-    assert(p.includes(CONTEXT) && p.includes('Rémi absent') && p.includes('n\'invente aucun participant'), 'contexte absent de la requête');
-    assert(/du point de vue de « Stormshield »/.test(p), 'point de vue de l’organisation absent');
+    assert(p.includes(CONTEXT) && p.includes('Hugo absent') && p.includes('n\'invente aucun participant'), 'contexte absent de la requête');
+    assert(/du point de vue de « Globex »/.test(p), 'point de vue de l’organisation absent');
     assert(await page.inputValue('#detailContextInput') === CONTEXT, 'contexte non affiché dans la fiche');
     // Modification dans la fiche, puis relance : le nouveau texte est utilisé
-    await page.fill('#detailContextInput', 'Airbus : Adrien. Stormshield : Jocelyn.');
+    await page.fill('#detailContextInput', 'Acme : Alice. Globex : Claire.');
     await page.dispatchEvent('#detailContextInput', 'change');
-    await page.waitForFunction(() => state.activeRecording.context === 'Airbus : Adrien. Stormshield : Jocelyn.');
+    await page.waitForFunction(() => state.activeRecording.context === 'Acme : Alice. Globex : Claire.');
     await page.click('#reprocessBtn');
     await until(() => g.analyses.length === 2);
     p = prompt(g.analyses[g.analyses.length - 1]);
-    assert(g.analyses.length === 2 && p.includes('Airbus : Adrien. Stormshield : Jocelyn.') && !p.includes('Rémi absent'), `relance : ${g.analyses.length} requêtes, ancien contexte ${p.includes('Rémi absent')}`);
+    assert(g.analyses.length === 2 && p.includes('Acme : Alice. Globex : Claire.') && !p.includes('Hugo absent'), `relance : ${g.analyses.length} requêtes, ancien contexte ${p.includes('Hugo absent')}`);
     // Contexte vidé : plus rien dans la consigne, et il disparaît de l'enregistrement
     await page.fill('#detailContextInput', '');
     await page.dispatchEvent('#detailContextInput', 'change');
@@ -58,17 +58,17 @@ const SUMMARY = (executive) => ({ title: 'Revue', summary: { executive, executiv
     await page.click('#reprocessBtn');
     await until(() => g.analyses.length === 3);
     p = prompt(g.analyses[g.analyses.length - 1]);
-    assert(g.analyses.length === 3 && !p.includes('Contexte donné par l\'utilisateur') && /Stormshield/.test(p), 'contexte vidé encore transmis');
+    assert(g.analyses.length === 3 && !p.includes('Contexte donné par l\'utilisateur') && /Globex/.test(p), 'contexte vidé encore transmis');
     assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
     await context.close();
   });
 
   await t.scenario('Plusieurs pistes : contexte donné à la transcription, point de vue réservé à la synthèse', async () => {
     const g = gemini({
-      analysis: () => ({ transcription: [{ speaker: 'Adrien', timestamp: '00:00', text: 'Bonjour, voici notre besoin.' }] }),
-      synthesis: () => SUMMARY('Besoin Airbus.')
+      analysis: () => ({ transcription: [{ speaker: 'Alice', timestamp: '00:00', text: 'Bonjour, voici notre besoin.' }] }),
+      synthesis: () => SUMMARY('Besoin Acme.')
     });
-    const { context, page } = await openApp(browser, base, { gemini: g, config: { ...GEMINI, org_name: 'Stormshield' } });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: { ...GEMINI, org_name: 'Globex' } });
     await page.fill('#recordContextInput', CONTEXT);
     page.nextPrompt = 'Revue deux pistes';
     const rec = await importAudio(page, [track('salle.wav'), track('visio.wav')]);
@@ -77,7 +77,7 @@ const SUMMARY = (executive) => ({ title: 'Revue', summary: { executive, executiv
     assert(tr.length === 2 && tr.every(x => x.includes(CONTEXT)), 'contexte absent des transcriptions');
     assert(tr.every(x => !/point de vue/i.test(x)), 'point de vue transmis à la transcription');
     const syn = prompt(g.syntheses[0]);
-    assert(syn.includes(CONTEXT) && /du point de vue de « Stormshield »/.test(syn), 'synthèse sans contexte ni point de vue');
+    assert(syn.includes(CONTEXT) && /du point de vue de « Globex »/.test(syn), 'synthèse sans contexte ni point de vue');
     await context.close();
   });
 
@@ -85,12 +85,12 @@ const SUMMARY = (executive) => ({ title: 'Revue', summary: { executive, executiv
     const g = gemini();
     const { context, page } = await openApp(browser, base, { gemini: g, config: GEMINI });
     await page.click('#openSettingsBtn');
-    await page.fill('#orgNameInput', '  Stormshield ');
+    await page.fill('#orgNameInput', '  Globex ');
     await page.click('#saveSettingsBtn');
     await page.waitForSelector('#settingsModal', { state: 'hidden' });
-    assert((await getConfig(page)).org_name === 'Stormshield', `organisation enregistrée : ${(await getConfig(page)).org_name}`);
+    assert((await getConfig(page)).org_name === 'Globex', `organisation enregistrée : ${(await getConfig(page)).org_name}`);
     await page.click('#openSettingsBtn');
-    assert(await page.inputValue('#orgNameInput') === 'Stormshield', 'organisation non réaffichée');
+    assert(await page.inputValue('#orgNameInput') === 'Globex', 'organisation non réaffichée');
     await page.fill('#orgNameInput', '');
     await page.click('#saveSettingsBtn');
     await page.waitForSelector('#settingsModal', { state: 'hidden' });
