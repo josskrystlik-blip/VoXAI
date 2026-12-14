@@ -193,6 +193,32 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     await context.close();
   });
 
+  await t.scenario('Gemini renvoie un JSON mal formé : horodatages sans guillemets réparés, réponse illisible retentée', async () => {
+    const full = (ts) => `{"title": "Point d'équipe", "language": "fr", "transcription": [{"speaker": "A", "timestamp": ${ts}, "text": "Bonjour."}, {"speaker": "B", "timestamp": 00:12, "text": "On commence."}], "summary": {"executive": "Résumé.", "executive_refs": [1], "decisions": [], "key_points": [], "tags": [], "action_items": [],},}`;
+    let mode = 'sans-guillemets';
+    const g = gemini();
+    const reply = (route, text) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }) });
+    g.handler = async (route) => {
+      const body = JSON.parse(route.request().postData() || '{}');
+      g.analyses.push(body);
+      if (mode === 'sans-guillemets') return reply(route, full('00:00'));
+      return reply(route, g.analyses.length % 2 ? '{"title": "x", "transcription": [ {{ nonsense' : full('"00:00"').replace(/00:12/, '"00:12"').replace(/,\},$/, '}').replace(',}', '}').replace(',}', '}'));
+    };
+    const { context, page } = await openApp(browser, base, { gemini: g, config: GEMINI });
+    page.nextPrompt = 'JSON mal formé';
+    let rec = await importAudio(page, track('memo.wav'));
+    assert(rec.status === 'completed' && rec.transcription.map(x => x.timestamp).join() === '00:00,00:12' && g.analyses.length === 1, `réparation : ${rec.status} ${rec.error_message || ''} ${g.analyses.length} requête(s)`);
+    mode = 'illisible-puis-valide';
+    g.analyses.length = 0;
+    await page.click('#reprocessBtn');
+    for (let i = 0; i < 300 && g.analyses.length < 2; i++) await new Promise(r => setTimeout(r, 50));
+    await page.waitForFunction(() => state.activeRecording.status === 'completed', null, { timeout: 15000 });
+    rec = await page.evaluate(() => state.activeRecording);
+    assert(rec.status === 'completed' && g.analyses.length === 2, `nouvel essai : ${rec.status} ${g.analyses.length} requête(s)`);
+    assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
+    await context.close();
+  });
+
   await t.scenario('100 % sur site, 2 pistes : Whisper avec horodatages, synthèse sur les deux pistes', async () => {
     const w = whisper([
       [{ start: 0, text: 'Bonjour à tous.' }, { start: 4.2, text: 'On commence par le budget.' }, { start: 3725, text: 'Le budget est validé.' }],

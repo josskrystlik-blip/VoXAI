@@ -23,6 +23,10 @@ async function until(cond, ms = 15000) {
   const end = Date.now() + ms;
   while (!cond()) { if (Date.now() > end) throw new Error('délai dépassé'); await new Promise(r => setTimeout(r, 50)); }
 }
+/** Analyse terminée côté serveur (et plus seulement affichée) : plus aucune écriture en cours. */
+async function settled(page) {
+  await page.waitForFunction(() => fetch(`/api/recordings/${state.activeRecording.id}`).then(r => r.json()).then(r => r.status === 'completed'), null, { timeout: 20000, polling: 200 });
+}
 const SUMMARY = (executive) => ({ title: 'Revue', summary: { executive, executive_refs: [1], decisions: [], key_points: [], tags: [], action_items: [] } });
 
 (async () => {
@@ -49,6 +53,7 @@ const SUMMARY = (executive) => ({ title: 'Revue', summary: { executive, executiv
     await page.waitForFunction(() => state.activeRecording.context === 'Acme : Alice. Globex : Claire.');
     await page.click('#reprocessBtn');
     await until(() => g.analyses.length === 2);
+    await settled(page);
     p = prompt(g.analyses[g.analyses.length - 1]);
     assert(g.analyses.length === 2 && p.includes('Acme : Alice. Globex : Claire.') && !p.includes('Hugo absent'), `relance : ${g.analyses.length} requêtes, ancien contexte ${p.includes('Hugo absent')}`);
     // Contexte vidé : plus rien dans la consigne, et il disparaît de l'enregistrement
@@ -57,6 +62,7 @@ const SUMMARY = (executive) => ({ title: 'Revue', summary: { executive, executiv
     await page.waitForFunction(() => !state.activeRecording.context);
     await page.click('#reprocessBtn');
     await until(() => g.analyses.length === 3);
+    await settled(page);
     p = prompt(g.analyses[g.analyses.length - 1]);
     assert(g.analyses.length === 3 && !p.includes('Contexte donné par l\'utilisateur') && /Globex/.test(p), 'contexte vidé encore transmis');
     assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
