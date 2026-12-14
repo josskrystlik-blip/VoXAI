@@ -219,6 +219,39 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     await context.close();
   });
 
+  await t.scenario('Gemini, JSON de transcription abîmé : passages récupérés, avancement chiffré par partie', async () => {
+    const mp3 = Buffer.alloc(1000000, 0xAB);
+    for (let i = 0; i < mp3.length; i += 1000) { mp3[i] = 0xFF; mp3[i + 1] = 0xFB; }
+    const withDuration = (page, seconds) => page.evaluate((sec) => {
+      const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      Object.defineProperty(HTMLMediaElement.prototype, 'duration', { configurable: true, get() { return window.__dur || NaN; } });
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', { configurable: true, get() { return src.get.call(this); }, set(v) { if (window.__dur) setTimeout(() => this.onloadedmetadata && this.onloadedmetadata(), 0); else src.set.call(this, v); } });
+      window.__dur = sec;
+    }, seconds);
+    // Virgule manquante entre deux passages : JSON invalide, mais tous les passages sont lisibles
+    const broken = '{"transcription": [{"speaker": "A", "timestamp": "00:05", "text": "Bonjour."} {"speaker": "B", "timestamp": "08:30", "text": "Fin de partie, \\"ok\\"."}]}';
+    const g = gemini({ synthesis: () => SUMMARY('Point d\'équipe.', [1]) });
+    const reply = (route, text) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }) });
+    const handler = g.handler;
+    g.handler = async (route) => {
+      const body = JSON.parse(route.request().postData() || '{}');
+      if (!JSON.stringify(body).includes('"inline_data"')) return handler(route);
+      g.analyses.push(body);
+      return reply(route, broken);
+    };
+    const { context, page } = await openApp(browser, base, { gemini: g, config: GEMINI });
+    await withDuration(page, 1800);
+    await page.evaluate(() => { window.__pct = []; document.addEventListener('voxai:progress', () => { const el = document.getElementById('analysisProgressTitle'); if (el) window.__pct.push(el.textContent); }); });
+    page.nextPrompt = 'Point d’équipe';
+    const rec = await importAudio(page, { name: 'point.mp3', mimeType: 'audio/mpeg', buffer: mp3 });
+    await page.evaluate(() => { window.__dur = 0; });
+    assert(rec.status === 'completed', `statut : ${rec.status} ${rec.error_message || ''}`);
+    assert(rec.transcription.some(s => s.text === 'Fin de partie, "ok".') && rec.transcription.length === 6, `passages récupérés : ${rec.transcription.length}`);
+    const pct = await page.evaluate(() => window.__pct);
+    assert(!pct.some(x => /NaN/.test(x)), `avancement : ${pct.filter(x => /NaN/.test(x)).length} libellé(s) NaN`);
+    await context.close();
+  });
+
   await t.scenario('100 % sur site, 2 pistes : Whisper avec horodatages, synthèse sur les deux pistes', async () => {
     const w = whisper([
       [{ start: 0, text: 'Bonjour à tous.' }, { start: 4.2, text: 'On commence par le budget.' }, { start: 3725, text: 'Le budget est validé.' }],
