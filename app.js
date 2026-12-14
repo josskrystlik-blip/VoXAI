@@ -2032,31 +2032,40 @@ function updateDownloadAudioBtn() {
   }
 }
 
-/** Audio décodé puis réécrit en WAV (16 kHz, mono, 16 bits) : format lu par tous les outils. */
+/**
+ * Audio décodé puis réécrit en WAV (16 kHz, mono, 16 bits) : format lu par tous les outils.
+ * Un WAV pèse environ 1,9 Mo par minute : au-delà de WAV_PART_SECONDS (≈ 90 Mo), plusieurs fichiers,
+ * pour rester sous la limite de 100 Mo des outils d'IA.
+ */
+const WAV_PART_SECONDS = 2700;
 async function audioToWav(blob) {
   const rate = 16000;
   const audio = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await blob.arrayBuffer());
   const channels = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
-  const total = audio.length;
-  const header = new DataView(new ArrayBuffer(44));
-  const text = (o, s) => { for (let i = 0; i < s.length; i++) header.setUint8(o + i, s.charCodeAt(i)); };
-  text(0, 'RIFF'); header.setUint32(4, 36 + total * 2, true); text(8, 'WAVE'); text(12, 'fmt ');
-  header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true);
-  header.setUint32(24, rate, true); header.setUint32(28, rate * 2, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true);
-  text(36, 'data'); header.setUint32(40, total * 2, true);
-  const parts = [header.buffer];
+  const files = [];
   const step = rate * 30;
-  for (let i = 0; i < total; i += step) {
-    const n = Math.min(step, total - i);
-    const pcm = new Int16Array(n);
-    for (let k = 0; k < n; k++) {
-      let v = 0;
-      for (const ch of channels) v += ch[i + k] / channels.length;
-      pcm[k] = Math.max(-1, Math.min(1, v)) * 0x7FFF;
+  for (let from = 0; from < audio.length || !files.length; from += rate * WAV_PART_SECONDS) {
+    const total = Math.min(rate * WAV_PART_SECONDS, audio.length - from);
+    const header = new DataView(new ArrayBuffer(44));
+    const text = (o, s) => { for (let i = 0; i < s.length; i++) header.setUint8(o + i, s.charCodeAt(i)); };
+    text(0, 'RIFF'); header.setUint32(4, 36 + total * 2, true); text(8, 'WAVE'); text(12, 'fmt ');
+    header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true);
+    header.setUint32(24, rate, true); header.setUint32(28, rate * 2, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true);
+    text(36, 'data'); header.setUint32(40, total * 2, true);
+    const parts = [header.buffer];
+    for (let i = 0; i < total; i += step) {
+      const n = Math.min(step, total - i);
+      const pcm = new Int16Array(n);
+      for (let k = 0; k < n; k++) {
+        let v = 0;
+        for (const ch of channels) v += ch[from + i + k] / channels.length;
+        pcm[k] = Math.max(-1, Math.min(1, v)) * 0x7FFF;
+      }
+      parts.push(pcm.buffer);
     }
-    parts.push(pcm.buffer);
+    files.push(new Blob(parts, { type: 'audio/wav' }));
   }
-  return new Blob(parts, { type: 'audio/wav' });
+  return files;
 }
 
 async function downloadCurrentAudioAsWav() {
@@ -2071,17 +2080,22 @@ async function downloadCurrentAudioAsWav() {
   btn.disabled = true;
   showToast('Conversion en WAV en cours (quelques secondes, plus pour un long enregistrement)…', '⏳');
   try {
-    const wav = await audioToWav(source);
+    const wavs = await audioToWav(source);
     let name = safeFileName(rec.title, 'Enregistrement');
     if (files.length > 1) name += ` - piste ${state.activeFileIndex + 1} - ${safeFileName(String(file.original_name || '').replace(/\.[^.]+$/, ''), 'audio')}`;
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(wav);
-    link.download = `${name}.wav`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    showToast(`Téléchargement : ${link.download}`, '⬇️');
+    const names = [];
+    for (let k = 0; k < wavs.length; k++) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(wavs[k]);
+      link.download = wavs.length > 1 ? `${name} - partie ${k + 1} sur ${wavs.length}.wav` : `${name}.wav`;
+      names.push(link.download);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      if (k < wavs.length - 1) await new Promise(r => setTimeout(r, 400)); // le navigateur accepte mieux des téléchargements espacés
+    }
+    showToast(wavs.length > 1 ? `Téléchargement : ${wavs.length} fichiers WAV de moins de 100 Mo (parties de 45 min)` : `Téléchargement : ${names[0]}`, '⬇️');
   } catch (err) {
     console.warn('[Audio] conversion WAV impossible', err);
     showToast('Conversion en WAV impossible pour ce fichier', '⚠️');

@@ -80,6 +80,16 @@ const wav = fs.readFileSync(AUDIO);
     assert(/\.wav$/.test(dlWav.suggestedFilename()) && wavBytes.toString('latin1', 0, 4) === 'RIFF' && wavBytes.toString('latin1', 8, 12) === 'WAVE', `WAV : ${dlWav.suggestedFilename()}`);
     assert(wavBytes.readUInt16LE(22) === 1 && wavBytes.readUInt32LE(24) === 16000 && wavBytes.readUInt16LE(34) === 16, 'WAV : mono 16 kHz 16 bits attendu');
     assert(wavBytes.length === 44 + wavBytes.readUInt32LE(40) && Math.abs(wavBytes.readUInt32LE(40) / 32000 - mp3.duration) < 1.6, `WAV : durée ${wavBytes.readUInt32LE(40) / 32000} s pour ${mp3.duration.toFixed(1)} s`);
+    // WAV d'un long enregistrement : plusieurs fichiers de moins de 100 Mo (50 min en 8 kHz → 2 parties)
+    const parts = await page.evaluate(async () => {
+      const n = 8000 * 3000, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+      const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+      w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+      new Uint8Array(buf, 44).fill(128);
+      return (await audioToWav(new Blob([buf]))).map(b => b.size);
+    });
+    assert(parts.length === 2 && parts[0] === 44 + 2700 * 32000 && parts[0] < 100e6 && parts[1] === 44 + 300 * 32000, `parties WAV : ${parts}`);
     assert((await page.textContent('#summaryExecutive')).includes(ANALYSIS.summary.executive), 'synthèse non affichée');
     assert(await page.textContent('#detailStatusBadge') === 'Analysé par IA', 'badge de statut');
     assert(await page.textContent('#recordTimer') === '00:00' && await page.inputValue('#recordTitleInput') === '', 'dictaphone non réinitialisé');

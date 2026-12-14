@@ -546,7 +546,7 @@ Règles impératives :
   // Au-delà de ~25 min, une seule requête Gemini s'arrête souvent bien avant la fin sans signaler
   // d'erreur : l'audio est alors transcrit par parties d'un quart d'heure.
   const LONG_AUDIO_SECONDS = 1500;
-  const CHUNK_SECONDS = 900;
+  const CHUNK_SECONDS = 600;
   /** Seuil de couverture : la transcription doit atteindre cette part de la durée de l'audio. */
   const MIN_COVERAGE = 0.6;
   const COVERAGE_MIN_SECONDS = 600;
@@ -623,12 +623,36 @@ Indique les orateurs distincts et les horodatages réels (depuis le début de ce
 Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
 {"transcription": [{"speaker": "Orateur 1", "timestamp": "00:00", "text": "Texte fidèlement retranscrit..."}]}`;
     const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) }, ...(await audioParts([af], 'PISTE'))];
-    const { text, truncated } = await geminiGenerate(cfg, {
-      contents: [{ parts }],
-      generationConfig: { temperature: 0.1, response_mime_type: 'application/json' }
-    }, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], 300000, { strict: false });
-    if (truncated) throw new Error(`piste ${index + 1} (« ${af.name} ») trop longue pour une seule réponse du modèle : découpez-la en fichiers plus courts`);
-    return (cleanJson(text).transcription || []).map(seg => ({ ...seg, file_index: index + 1, file_name: af.name }));
+    // Le modèle peut « boucler » (même phrase répétée jusqu'à la limite de longueur) : un nouvel
+    // essai avec plus de variété dans la réponse, avant d'abandonner
+    let last = null;
+    for (const temperature of [0.1, 0.8]) {
+      const { text, truncated } = await geminiGenerate(cfg, {
+        contents: [{ parts }],
+        generationConfig: { temperature, response_mime_type: 'application/json' }
+      }, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], 300000, { strict: false });
+      let segs = null;
+      try { segs = cleanJson(text).transcription || []; } catch (err) { if (!truncated) throw err; }
+      last = { truncated, segs };
+      if (!truncated && segs && !hasLoop(segs)) break;
+    }
+    if (last.truncated || hasLoop(last.segs)) {
+      throw new Error(`piste ${index + 1} (« ${af.name} ») : le modèle répète la même phrase ou dépasse sa limite de réponse sur ce passage. Relancez l'analyse ou changez de modèle Gemini dans les paramètres`);
+    }
+    return last.segs.map(seg => ({ ...seg, file_index: index + 1, file_name: af.name }));
+  }
+
+  /** Une même phrase (30 caractères ou plus) répétée au moins 4 fois : le modèle tourne en boucle. */
+  function hasLoop(segs) {
+    const seen = new Map();
+    for (const seg of segs) {
+      const t = String(seg.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      if (t.length < 30) continue;
+      const n = (seen.get(t) || 0) + 1;
+      if (n >= 4) return true;
+      seen.set(t, n);
+    }
+    return false;
   }
 
   /** Transcription d'une piste par le serveur Whisper de l'entreprise, avec horodatages. */

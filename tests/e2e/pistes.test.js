@@ -119,9 +119,9 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     assert(g.syntheses.length === 0, 'synthèse produite malgré une piste manquante');
     mode = 'longue';
     await page.click('#reprocessBtn');
-    await page.waitForFunction(() => state.activeRecording.status === 'error' && /trop longue/.test(state.activeRecording.error_message || ''), null, { timeout: 15000 });
+    await page.waitForFunction(() => state.activeRecording.status === 'error' && /le modèle répète la même phrase ou dépasse sa limite/.test(state.activeRecording.error_message || ''), null, { timeout: 15000 });
     rec = await page.evaluate(() => state.activeRecording);
-    assert(/piste 2 \(« visio\.wav »\) trop longue/.test(rec.error_message), `piste coupée : ${rec.error_message}`);
+    assert(/piste 2 \(« visio\.wav »\) : le modèle répète la même phrase ou dépasse sa limite/.test(rec.error_message), `piste coupée : ${rec.error_message}`);
     await context.close();
   });
 
@@ -140,7 +140,7 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     const g = gemini({
       analysis: () => short
         ? { transcription: [{ speaker: 'A', timestamp: '00:10', text: 'Début.' }, { speaker: 'A', timestamp: '05:00', text: 'Puis le silence.' }] }
-        : { transcription: [{ speaker: 'A', timestamp: '00:10', text: 'Début de partie.' }, { speaker: 'B', timestamp: '12:00', text: 'Fin de partie.' }] },
+        : { transcription: [{ speaker: 'A', timestamp: '00:10', text: 'Début de partie.' }, { speaker: 'B', timestamp: '09:00', text: 'Fin de partie.' }] },
       synthesis: () => SUMMARY('Réunion longue.', [1])
     });
     const { context, page } = await openApp(browser, base, { gemini: g, config: GEMINI });
@@ -149,19 +149,19 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     let rec = await importAudio(page, { name: 'longue.mp3', mimeType: 'audio/mpeg', buffer: mp3 });
     await page.evaluate(() => { window.__dur = 0; });
     assert(rec.status === 'completed', `statut : ${rec.status} ${rec.error_message || ''}`);
-    // 3000 s → 4 parties d'environ un quart du fichier, chacune une requête
+    // 3000 s → 5 parties de 10 min, chacune un cinquième du fichier, chacune une requête
     const sz = sizes(g);
-    assert(sz.length === 4 && sz.every(n => Math.abs(n - mp3.length / 4) < 5000) && Math.abs(sz.reduce((a, b) => a + b, 0) - mp3.length) < 10, `parties : ${sz}`);
+    assert(sz.length === 5 && sz.every(n => Math.abs(n - mp3.length / 5) < 5000) && Math.abs(sz.reduce((a, b) => a + b, 0) - mp3.length) < 30, `parties : ${sz}`);
     const stamps = rec.transcription.map(s => s.timestamp).join(' ');
-    assert(stamps === '00:10 12:00 12:40 24:30 25:10 37:00 37:40 49:30', `horodatages : ${stamps}`);
-    assert(g.syntheses.length === 1 && JSON.stringify(g.syntheses[0]).includes('[25:10]'), 'synthèse sur la transcription complète');
+    assert(stamps === '00:10 09:00 10:10 19:00 20:10 29:00 30:10 39:00 40:10 49:00', `horodatages : ${stamps}`);
+    assert(g.syntheses.length === 1 && JSON.stringify(g.syntheses[0]).includes('[20:10]'), 'synthèse sur la transcription complète');
     // Parties qui s'arrêtent trop tôt : deuxième essai, puis erreur explicite (rien d'« analysé » à moitié)
     short = true;
     g.analyses.length = 0;
     await page.click('#reprocessBtn');
     await page.waitForFunction(() => state.activeRecording.status === 'error', null, { timeout: 15000 });
     rec = await page.evaluate(() => state.activeRecording);
-    assert(/transcription incomplète pour la partie 1\/4 de la piste 1/.test(rec.error_message) && /05:00 alors que l'audio dure 12:30/.test(rec.error_message), `erreur : ${rec.error_message}`);
+    assert(/transcription incomplète pour la partie 1\/5 de la piste 1/.test(rec.error_message) && /05:00 alors que l'audio dure 10:00/.test(rec.error_message), `erreur : ${rec.error_message}`);
     assert(g.analyses.length === 2, `essais de la partie 1 : ${g.analyses.length}`);
     await context.close();
 
@@ -173,6 +173,24 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     const rec2 = await importAudio(p2, track('longue.wav'));
     assert(rec2.status === 'error' && /s'arrête à 21:32 alors que l'audio dure 1:55:03/.test(rec2.error_message), `WAV tronqué : ${rec2.status} ${rec2.error_message}`);
     await c2.close();
+  });
+
+  await t.scenario('Gemini qui boucle sur une phrase : nouvel essai plus varié, sinon erreur explicite', async () => {
+    const same = Array.from({ length: 8 }, (_, i) => ({ speaker: 'A', timestamp: `00:${10 + i * 5}`, text: 'euh donc il donne un accès euh on va dire centralisé, un système de gestion de log.' }));
+    const good = [{ speaker: 'A', timestamp: '00:00', text: 'Bonjour à tous.' }, { speaker: 'B', timestamp: '00:30', text: 'Merci, commençons.' }];
+    let loops = 1;
+    const temps = [];
+    const g = gemini({ analysis: (body) => { temps.push(body.generationConfig.temperature); return { transcription: loops-- > 0 ? same : good }; }, synthesis: () => SUMMARY('Après relance.', [1]) });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: GEMINI });
+    let rec = await importTracks(page, ['salle.wav', 'visio.wav']);
+    assert(rec.status === 'completed' && temps.slice(0, 2).join() === '0.1,0.8', `reprise après boucle : ${rec.status} ${rec.error_message || ''} températures ${temps}`);
+    assert(!JSON.stringify(rec.transcription).includes('euh donc'), 'passages en boucle conservés');
+    loops = 99;
+    await page.click('#reprocessBtn');
+    await page.waitForFunction(() => state.activeRecording.status === 'error', null, { timeout: 15000 });
+    rec = await page.evaluate(() => state.activeRecording);
+    assert(/le modèle répète la même phrase/.test(rec.error_message), `boucle persistante : ${rec.error_message}`);
+    await context.close();
   });
 
   await t.scenario('100 % sur site, 2 pistes : Whisper avec horodatages, synthèse sur les deux pistes', async () => {
