@@ -636,7 +636,7 @@ Règles impératives :
     const out = [];
     for (let k = 0; k < chunks.length; k++) {
       const c = chunks[k];
-      progress.start(`track${index}`, null, `partie ${k + 1}/${chunks.length}`);
+      progress.start(`track${index}`, `Transcription (Gemini) · partie ${k + 1}/${chunks.length}`, { current: k + 1, total: chunks.length });
       const part = { ...af, blob: c.blob, mime_type: 'audio/mpeg' };
       let segs = await transcribeGeminiPart(part, index, total, cfg, ctx);
       // Partie qui s'arrête avant sa fin : un deuxième essai avant d'abandonner
@@ -663,15 +663,31 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
         contents: [{ parts }],
         generationConfig: { temperature, response_mime_type: 'application/json' }
       }, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], 300000, { strict: false });
-      let segs = null;
-      try { segs = cleanJson(text).transcription || []; } catch (err) { if (!truncated) throw err; }
+      let segs = null, salvaged = false;
+      try { segs = cleanJson(text).transcription || []; } catch { segs = salvageSegments(text); salvaged = !!segs; }
       last = { truncated, segs };
-      if (!truncated && segs && !hasLoop(segs)) break;
+      // Réponse abîmée (JSON invalide, même partiellement récupéré) : un deuxième essai avant de l'accepter
+      if (!truncated && segs && !salvaged && !hasLoop(segs)) break;
     }
-    if (last.truncated || hasLoop(last.segs)) {
+    if (last.truncated || hasLoop(last.segs || [])) {
       throw new Error(`piste ${index + 1} (« ${af.name} ») : le modèle répète la même phrase ou dépasse sa limite de réponse sur ce passage. Relancez l'analyse ou changez de modèle Gemini dans les paramètres`);
     }
+    if (!last.segs) throw new Error(`piste ${index + 1} (« ${af.name} ») : réponse du modèle illisible. Relancez l'analyse`);
     return last.segs.map(seg => ({ ...seg, file_index: index + 1, file_name: af.name }));
+  }
+
+  /**
+   * Passages complets d'une réponse JSON abîmée (coupée, virgule manquante…) : récupérés un à un.
+   * Renvoie null s'il n'y en a aucun. Une transcription ainsi partielle est refusée plus loin si
+   * elle n'atteint pas la fin de l'audio.
+   */
+  function salvageSegments(text) {
+    const re = /\{\s*"speaker"\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*"timestamp"\s*:\s*"?([\d:.,]+)"?\s*,\s*"text"\s*:\s*("(?:[^"\\]|\\.)*")\s*\}/g;
+    const out = [];
+    for (const m of String(text || '').matchAll(re)) {
+      try { out.push({ speaker: JSON.parse(m[1]), timestamp: m[2], text: JSON.parse(m[3]) }); } catch { /* passage illisible : ignoré */ }
+    }
+    return out.length ? out : null;
   }
 
   /** Une même phrase (30 caractères ou plus) répétée au moins 4 fois : le modèle tourne en boucle. */
@@ -850,7 +866,7 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
     } else {
       const sttUrl = (cfg.on_prem_stt_url || 'http://localhost:8000/v1').replace(/\/+$/, '');
       for (let i = 0; i < audioFiles.length; i++) {
-        progress.start(`track${i}`, null, diarizationOn(cfg) ? 'transcription et séparation des voix' : null);
+        progress.start(`track${i}`);
         // Séparation des voix : en parallèle de Whisper ; si elle échoue, l'analyse continue sans elle
         let note = '';
         const turnsJob = diarizationOn(cfg)

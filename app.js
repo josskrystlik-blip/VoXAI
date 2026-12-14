@@ -2293,7 +2293,8 @@ function progressSummary(p) {
   const total = p.steps.length;
   const done = p.steps.filter(x => x.status === 'done').length;
   const current = p.steps.find(x => x.status === 'running') || null;
-  const part = current && current.sub ? (current.sub.current - 1) / current.sub.total : 0;
+  const sub = current && current.sub;
+  const part = sub && sub.total > 0 && Number.isFinite(sub.current) ? Math.max(0, (sub.current - 1) / sub.total) : 0;
   const percent = p.done && p.ok ? 100 : Math.min(99, Math.max(2, Math.round(((done + part) / total) * 100)));
   return { percent, current };
 }
