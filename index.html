@@ -157,7 +157,7 @@
 
       <!-- Version (à mettre à jour à chaque release : la release vérifie qu'elle correspond au tag) -->
       <div class="px-4 py-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500">
-        <span>VoxAI <span id="appVersion" class="font-mono">v1.13.3</span></span>
+        <span>VoxAI <span id="appVersion" class="font-mono">v1.14.0</span></span>
         <button type="button" id="installAppBtn" class="hidden font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition" title="Installer VoxAI comme une application (fonctionne hors ligne)">📲 Installer</button>
         <button type="button" id="versionsBtn" class="font-semibold text-indigo-400 hover:text-indigo-300 hover:underline transition" title="Historique des versions">Nouveautés</button>
       </div>
@@ -179,6 +179,9 @@
           </div>
           <div class="w-full max-w-md">
             <input type="text" id="recordTitleInput" placeholder="Titre de la conversation (ex: Point Projet, Débat...)" class="w-full bg-slate-900/50 border border-white/10 rounded-2xl px-5 py-3 text-center text-sm font-medium text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500/70 focus:bg-slate-900/80 shadow-lg transition">
+          </div>
+          <div class="w-full max-w-md">
+            <textarea id="recordContextInput" rows="2" maxlength="2000" aria-label="Contexte de la réunion" placeholder="Contexte (facultatif) : qui est là, pour quelle organisation, qui est absent… ex. Airbus : Adrien et Eric. Stormshield : Jocelyn. Rémi absent." class="w-full bg-slate-900/50 border border-white/10 rounded-2xl px-4 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
           </div>
 
           <!-- Source audio : micro seul, ou micro + son de la visioconférence (même poste) -->
@@ -353,6 +356,10 @@
               <span class="font-semibold text-xs">+ Ajouter un audio</span>
               <input type="file" id="addFileInput" accept="audio/*" multiple class="hidden" />
             </label>
+          </div>
+          <div class="mt-2">
+            <label for="detailContextInput" class="block text-[11px] font-semibold text-slate-400 mb-1">📝 Contexte de la réunion <span class="font-normal text-slate-500">· pris en compte à la prochaine analyse (« Relancer IA »)</span></label>
+            <textarea id="detailContextInput" rows="2" maxlength="2000" placeholder="Qui est là, pour quelle organisation, qui est absent…" class="w-full bg-slate-900/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
           </div>
 
           <!-- Multi-track selector pills -->
@@ -608,6 +615,13 @@
         <!-- Politique de l'administrateur : cloud désactivé -->
         <div id="cloudPolicyNote" class="hidden p-3 bg-emerald-950/30 border border-emerald-500/25 rounded-2xl text-xs text-emerald-200 leading-relaxed">
           🔒 <strong>Mode 100 % interne imposé par votre administrateur :</strong> l'audio et les textes sont traités uniquement par les serveurs de l'entreprise. Les services cloud (Gemini, transcription du navigateur) sont désactivés.
+        </div>
+
+        <!-- Notre organisation : point de vue des comptes rendus -->
+        <div>
+          <label for="orgNameInput" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Mon organisation</label>
+          <input type="text" id="orgNameInput" maxlength="100" placeholder="ex. Stormshield" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500" autocomplete="off">
+          <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">Les synthèses sont rédigées de son point de vue : ce qui la concerne, ses engagements et ce que les autres parties attendent d’elle. Laissez vide pour une synthèse neutre.</p>
         </div>
 
         <!-- Provider Switcher Tabs -->
@@ -883,7 +897,16 @@
       </div>
       <div id="versionsList" class="overflow-y-auto p-6 space-y-5">
         <section class="version-entry">
-          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.13.3</span> — Réunions longues plus fiables, WAV en plusieurs parties <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.14.0</span> — Contexte de la réunion et point de vue de votre organisation <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <p class="text-[11px] text-slate-500 mb-1.5">14 décembre 2026</p>
+          <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
+            <li>Nouveau champ « Contexte » avant l’enregistrement ou l’import : qui est là, pour quelle organisation, qui est absent (ex. « Airbus : Adrien et Eric. Stormshield : Jocelyn. Rémi absent »). L’IA s’en sert pour nommer les orateurs et rédiger le compte rendu.</li>
+            <li>Le contexte se modifie dans la fiche de l’enregistrement ; « Relancer IA » en tient compte.</li>
+            <li>Paramètres → « Mon organisation » : les synthèses sont rédigées de son point de vue (ses engagements, ses actions, ce que les autres parties attendent d’elle). Laissez vide pour une synthèse neutre.</li>
+          </ul>
+        </section>
+        <section class="version-entry">
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.13.3</span> — Réunions longues plus fiables, WAV en plusieurs parties</h4>
           <p class="text-[11px] text-slate-500 mb-1.5">14 décembre 2026</p>
           <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
             <li>Correction : Gemini pouvait répéter la même phrase en boucle sur un passage de réunion longue et bloquer la transcription. Les parties sont maintenant de 10 minutes ; une partie qui boucle est retentée avec plus de variété, puis l’analyse s’arrête avec un message clair si le problème persiste.</li>

@@ -35,7 +35,8 @@
     confluence_last_parent: null,
     language_hint: 'fr',
     diarization_enabled: false, // séparation des voix par un service sur site (facultatif)
-    diarization_url: ''
+    diarization_url: '',
+    org_name: '' // organisation de l'utilisateur : point de vue des synthèses
   };
 
   // ============================================================================
@@ -412,6 +413,23 @@
     return lines.length ? `\n\nContexte de la série « ${ctx.name} » :\n- ${lines.join('\n- ')}` : '';
   }
 
+  /**
+   * Contexte saisi par l'utilisateur pour cette réunion (qui est là, pour quelle organisation, qui est
+   * absent) et point de vue de son organisation. `forSummary` : consignes de rédaction en plus.
+   */
+  function contextHint(ctx, forSummary = true) {
+    const lines = [];
+    const given = String((ctx && ctx.context) || '').trim();
+    if (given) {
+      lines.push(`Contexte donné par l'utilisateur pour cette réunion : « ${given} ». Sers-t'en pour nommer les orateurs, rattacher chacun à son organisation et savoir qui est absent. Ne déduis rien qui n'y figure pas et n'invente aucun participant.`);
+    }
+    const org = String((ctx && ctx.org_name) || '').trim();
+    if (org && forSummary) {
+      lines.push(`Point de vue : le compte rendu est rédigé du point de vue de « ${org} », l'organisation de l'utilisateur. Mets en avant ce qui concerne ${org} : ses engagements, ses actions et ce que les autres parties attendent d'elle. Quand plusieurs organisations sont présentes, distingue clairement les engagements de chacune.`);
+    }
+    return lines.length ? `\n\n${lines.join('\n')}` : '';
+  }
+
   /** Visioconférence enregistrée sur le poste d'un participant : voix locale et voix distantes mélangées. */
   function captureHint(ctx) {
     return ctx && ctx.capture === 'visio'
@@ -482,7 +500,7 @@ Règles impératives :
 4. ${REFS_RULE}
 5. Réponds UNIQUEMENT avec le JSON pur.`;
 
-    const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) + followupHint(ctx) + dateHint(ctx) }, ...(await audioParts(audioFiles, 'ENREGISTREMENT'))];
+    const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) + contextHint(ctx) + followupHint(ctx) + dateHint(ctx) }, ...(await audioParts(audioFiles, 'ENREGISTREMENT'))];
     const { text } = await geminiGenerate(cfg, {
       contents: [{ parts }],
       generationConfig: { temperature: 0.2, response_mime_type: 'application/json' }
@@ -622,7 +640,7 @@ Transcris fidèlement mot à mot cet enregistrement audio${total > 1 ? ` (piste 
 Indique les orateurs distincts et les horodatages réels (depuis le début de cette piste).
 Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
 {"transcription": [{"speaker": "Orateur 1", "timestamp": "00:00", "text": "Texte fidèlement retranscrit..."}]}`;
-    const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) }, ...(await audioParts([af], 'PISTE'))];
+    const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) + contextHint(ctx, false) }, ...(await audioParts([af], 'PISTE'))];
     // Le modèle peut « boucler » (même phrase répétée jusqu'à la limite de longueur) : un nouvel
     // essai avec plus de variété dans la réponse, avant d'abandonner
     let last = null;
@@ -890,7 +908,7 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
     const coverage = multi
       ? `\n\nLa réunion comporte ${audioFiles.length} pistes audio (${filesDesc}). La synthèse doit couvrir TOUTES les pistes, de façon consolidée : n'omets aucun sujet, décision ni action, quelle que soit la piste où il apparaît.`
       : '';
-    const context = seriesHint(ctx) + followupHint(ctx) + dateHint(ctx);
+    const context = seriesHint(ctx) + contextHint(ctx) + followupHint(ctx) + dateHint(ctx);
     const lines = numberedLines(transcription, multi);
     const total = lines.reduce((n, l) => n + l.line.length + 1, 0);
     const schema = `{
@@ -1221,7 +1239,8 @@ ${EDIT_RULE}`;
       ...(r.confluence_page && /^https?:\/\//i.test(str(r.confluence_page.url, 2000))
         ? { confluence_page: { url: str(r.confluence_page.url, 2000), title: str(r.confluence_page.title, 255) } } : {}),
       ...(r.live_transcript ? { live_transcript: str(r.live_transcript, 500000) } : {}),
-      ...(r.capture === 'visio' ? { capture: 'visio' } : {})
+      ...(r.capture === 'visio' ? { capture: 'visio' } : {}),
+      ...(str(r.context, 2000).trim() ? { context: str(r.context, 2000).trim() } : {})
     };
   }
 
@@ -1665,7 +1684,8 @@ ${EDIT_RULE}`;
       await store.put('recordings', {
         id, title, created_at: new Date().toISOString(), duration: 0, filename: '',
         mime_type: 'audio/webm', file_size: 0, status: 'recorded', transcription: null,
-        summary: null, error_message: null, series_id: await validSeriesId(data.series_id)
+        summary: null, error_message: null, series_id: await validSeriesId(data.series_id),
+        ...(str(data.context, 2000).trim() ? { context: str(data.context, 2000).trim() } : {})
       });
       return json(201, { id, title, status: 'recorded' });
     }
@@ -1674,6 +1694,8 @@ ${EDIT_RULE}`;
       const mime = req.headers.get('Content-Type') || 'audio/webm';
       const title = decodeURIComponent(req.headers.get('X-Audio-Title') || 'Nouvel enregistrement');
       const duration = parseInt(req.headers.get('X-Audio-Duration') || '0', 10) || 0;
+      let uploadContext = '';
+      try { uploadContext = str(decodeURIComponent(req.headers.get('X-Audio-Context') || ''), 2000).trim(); } catch { /* en-tête illisible : ignoré */ }
       const blob = new Blob([await req.arrayBuffer()], { type: mime });
       const id = newRecId();
       await store.put('recordings', {
@@ -1681,7 +1703,8 @@ ${EDIT_RULE}`;
         mime_type: mime, file_size: 0, status: 'recorded', transcription: null,
         summary: null, error_message: null, series_id: await validSeriesId(req.headers.get('X-Series-Id')),
         // Visioconférence enregistrée sur le poste (micro + son de la réunion) : consigne pour l'analyse
-        ...(req.headers.get('X-Audio-Source') === 'visio' ? { capture: 'visio' } : {})
+        ...(req.headers.get('X-Audio-Source') === 'visio' ? { capture: 'visio' } : {}),
+        ...(uploadContext ? { context: uploadContext } : {})
       });
       const f = await addFile(id, blob, mime, title, duration);
       return json(201, { id, title, filename: f.filename, duration: f.duration, status: 'recorded' });
@@ -1734,7 +1757,7 @@ ${EDIT_RULE}`;
         const start = Date.now();
         try {
           // Contexte : série (participants, type, actions ouvertes) et date de la réunion (échéances)
-          const result = await processRecording(audioFiles, cfg, { ...(series || {}), open_actions: openActions, meeting_date: rec.created_at, capture: rec.capture, progress });
+          const result = await processRecording(audioFiles, cfg, { ...(series || {}), open_actions: openActions, meeting_date: rec.created_at, capture: rec.capture, context: rec.context, org_name: cfg.org_name, progress });
           progress.start('save', 'Enregistrement du compte rendu');
           const fresh = await store.get('recordings', recId);
           if (fresh) {
@@ -1859,6 +1882,17 @@ ${EDIT_RULE}`;
           if (saved) { await store.put('series', saved); participant = { name: p.name, created }; }
         }
         return json(200, { success: true, participant });
+      }
+
+      // Contexte de la réunion (qui est là, organisations, absents) : pris en compte à la prochaine analyse
+      if (action === 'context' && method === 'POST') {
+        const rec = await store.get('recordings', recId);
+        if (!rec) return json(404, { error: 'Enregistrement non trouvé' });
+        const { context = '' } = await req.json().catch(() => ({}));
+        const text = str(context, 2000).trim();
+        const { context: _old, ...rest } = rec;
+        await store.put('recordings', text ? { ...rest, context: text } : rest);
+        return json(200, { success: true, context: text });
       }
 
       // Rattachement à une série (ou détachement : series_id vide)

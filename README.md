@@ -274,6 +274,7 @@ Tests de bout en bout (`tests/e2e/`, lancés par la CI à chaque modification) :
 | `pistes` | Sessions à plusieurs pistes : chaque piste transcrite séparément (Gemini ou Whisper avec horodatages), synthèse sur la transcription complète, synthèse par parties d'une longue réunion avec le LLM de l'entreprise, piste vide signalée |
 | `sur-site` | Assistant de démarrage, réglages de l'administrateur (« sans cloud »), paramètres (détection des modèles, test, enregistrement), mode Hybride, serveurs en panne |
 | `diarisation` | Séparation des voix sur site : champ `speaker` de Whisper, service de séparation (fusion par horodatage, indication du nombre de voix), service en panne ou désactivé, plusieurs pistes, bouton de test |
+| `contexte` | Contexte de la réunion (participants, organisations, absents) saisi avant l'enregistrement, modifiable dans la fiche et appliqué à la relance ; « Mon organisation » : point de vue de la synthèse (pas de la transcription) ; aucune consigne ajoutée sans contexte |
 | `series` | Séries (saisie, rattachement, filtre, modification, suppression), suivi des actions d'une réunion à l'autre, brief, échéances, e-mail aux participants |
 | `assistant` | Assistant d'un enregistrement et assistant global, e-mails rédigés par l'IA, corrections de synthèse (appliquer, annuler, ignorer), transcription en direct |
 | `hors-ligne` | Application installable, ouverture et dictaphone sans réseau, analyses en attente, mise à jour sans rechargement forcé |
