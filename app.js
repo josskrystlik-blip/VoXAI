@@ -1758,7 +1758,13 @@ function buildProposalCard(proposal) {
 // Assistant global : disponible partout, sur l'ensemble des réunions
 // ==============================================================================
 
-const assistant = { open: false, loaded: false, busy: false, loading: null };
+// Une conversation par réunion ouverte (et une pour l'accueil) : loadedFor = celle qui est affichée
+const assistant = { open: false, loadedFor: undefined, busy: false, loading: null };
+
+/** Réunion ouverte à l'écran (identifiant), ou null sur l'accueil. */
+function assistantFocus() {
+  return state.activeRecording && !elements.detailsView.classList.contains('hidden') ? state.activeRecording.id : null;
+}
 
 function assistantEls() {
   return {
@@ -1776,15 +1782,23 @@ function updateAssistantContext() {
   const rec = state.activeRecording && !elements.detailsView.classList.contains('hidden') ? state.activeRecording : null;
   context.innerHTML = `Contexte : <strong>${n} enregistrement${n > 1 ? 's' : ''}</strong>` +
     (rec ? ` · ouvert : <strong>${escapeHtml(rec.title)}</strong>` : '');
+  // Navigation vers une autre réunion : le panneau affiche la conversation de cette réunion
+  if (assistant.open && assistant.loadedFor !== assistantFocus() && !assistant.busy && !assistant.loading) {
+    assistant.loading = loadAssistantHistory().finally(() => { assistant.loading = null; });
+  }
 }
 
 async function loadAssistantHistory() {
   const { messages } = assistantEls();
-  const history = await (await fetch('/api/assistant/history')).json();
+  const focus = assistantFocus();
+  const history = await (await fetch(`/api/assistant/history${focus ? `?focus_id=${encodeURIComponent(focus)}` : ''}`)).json();
+  const title = focus && state.activeRecording ? escapeHtml(state.activeRecording.title) : '';
   messages.innerHTML = `<div class="p-3 rounded-xl bg-slate-800/40 border border-slate-700/40 text-xs text-slate-300">
-    Bonjour ! Je connais toutes vos réunions enregistrées. Posez une question transversale, demandez un e-mail, ou signalez une erreur dans une synthèse pour que je la corrige.</div>`;
+    ${focus
+      ? `Conversation sur <strong>${title}</strong>. Je connais aussi vos autres réunions : posez une question, demandez un e-mail ou signalez une erreur dans la synthèse pour que je la corrige.`
+      : 'Bonjour ! Je connais toutes vos réunions enregistrées. Posez une question transversale, demandez un e-mail, ou signalez une erreur dans une synthèse pour que je la corrige.'}</div>`;
   history.forEach(m => appendChatMessage(m.role, m.content, messages));
-  assistant.loaded = true;
+  assistant.loadedFor = focus;
 }
 
 function toggleAssistant(force) {
@@ -1795,7 +1809,7 @@ function toggleAssistant(force) {
   document.getElementById('assistantToggleBtn').setAttribute('aria-expanded', String(assistant.open));
   if (assistant.open) {
     updateAssistantContext();
-    if (!assistant.loaded && !assistant.loading) assistant.loading = loadAssistantHistory().finally(() => { assistant.loading = null; });
+    if (assistant.loadedFor !== assistantFocus() && !assistant.loading) assistant.loading = loadAssistantHistory().finally(() => { assistant.loading = null; });
     setTimeout(() => input.focus(), 50);
   }
 }
@@ -1815,7 +1829,7 @@ async function sendAssistantMessage(e) {
   loading.textContent = "L'IA réfléchit…";
   messages.appendChild(loading);
   messages.scrollTop = messages.scrollHeight;
-  const focus = state.activeRecording && !elements.detailsView.classList.contains('hidden') ? state.activeRecording.id : null;
+  const focus = assistantFocus();
   try {
     const res = await fetch('/api/assistant/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1823,10 +1837,11 @@ async function sendAssistantMessage(e) {
     });
     const data = await res.json();
     loading.remove();
-    appendChatMessage('assistant', data.reply || ('Erreur : ' + (data.error || 'pas de réponse')), messages);
+    // Réunion changée pendant la réponse : elle est enregistrée dans sa conversation, pas affichée ici
+    if (assistant.loadedFor === focus) appendChatMessage('assistant', data.reply || ('Erreur : ' + (data.error || 'pas de réponse')), messages);
   } catch (err) {
     loading.remove();
-    appendChatMessage('assistant', 'Erreur de communication : ' + err.message, messages);
+    if (assistant.loadedFor === focus) appendChatMessage('assistant', 'Erreur de communication : ' + err.message, messages);
   } finally {
     assistant.busy = false;
   }
@@ -1839,8 +1854,9 @@ function setupAssistant() {
   document.getElementById('assistantCloseBtn').addEventListener('click', () => toggleAssistant(false));
   document.getElementById('assistantForm').addEventListener('submit', sendAssistantMessage);
   document.getElementById('assistantClearBtn').addEventListener('click', async () => {
-    if (!confirm("Effacer la conversation de l'assistant global ?")) return;
-    await fetch('/api/assistant/history', { method: 'DELETE' });
+    const focus = assistantFocus();
+    if (!confirm(focus ? 'Effacer la conversation de cette réunion avec l’assistant ?' : "Effacer la conversation de l'assistant (accueil) ?")) return;
+    await fetch(`/api/assistant/history${focus ? `?focus_id=${encodeURIComponent(focus)}` : ''}`, { method: 'DELETE' });
     loadAssistantHistory();
   });
   panel.querySelectorAll('.assistant-chip').forEach(chip => chip.addEventListener('click', () => {
@@ -2874,6 +2890,7 @@ function setupEventListeners() {
     elements.detailsView.classList.add('hidden');
     elements.recorderView.classList.remove('hidden');
     renderRecordingsList();
+    updateAssistantContext();
   });
 
   // Search input

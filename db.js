@@ -1611,16 +1611,21 @@ ${EDIT_RULE}`;
       return json(200, { success: true, message: 'Configuration enregistrée avec succès !' });
     }
 
-    // Assistant global (toutes les réunions) : historique propre, rangé sous un identifiant réservé
+    // Assistant global (toutes les réunions) : historique propre, rangé sous un identifiant réservé.
+    // Une conversation par réunion ouverte au moment de la question (focus_id), plus une pour l'accueil.
     if (path === '/api/assistant/history') {
+      const focus = ID_RE.test(String(query.get('focus_id') || '')) ? query.get('focus_id') : null;
       if (method === 'DELETE') {
         await tx(['chat'], 'readwrite', async t => {
           const chat = t.objectStore('chat');
-          for (const key of await reqP(chat.index('recording_id').getAllKeys(GLOBAL_CHAT))) chat.delete(key);
+          const index = chat.index('recording_id');
+          const [keys, rows] = await Promise.all([reqP(index.getAllKeys(GLOBAL_CHAT)), reqP(index.getAll(GLOBAL_CHAT))]);
+          keys.forEach((key, i) => { if ((rows[i].focus_id || null) === focus) chat.delete(key); });
         });
         return json(200, { success: true });
       }
       const history = (await store.byIndex('chat', 'recording_id', GLOBAL_CHAT))
+        .filter(m => (m.focus_id || null) === focus)
         .sort((a, b) => a.id - b.id).map(({ role, content, created_at }) => ({ role, content, created_at }));
       return json(200, history);
     }
@@ -1629,12 +1634,14 @@ ${EDIT_RULE}`;
       const { message = '', focus_id = null } = await req.json().catch(() => ({}));
       const userMsg = String(message).trim();
       if (!userMsg) return json(400, { error: 'Message vide' });
+      const focus = ID_RE.test(String(focus_id || '')) ? String(focus_id) : null;
       const history = (await store.byIndex('chat', 'recording_id', GLOBAL_CHAT))
+        .filter(m => (m.focus_id || null) === focus)
         .sort((a, b) => a.id - b.id).slice(-30).map(({ role, content }) => ({ role, content }));
-      await store.put('chat', { recording_id: GLOBAL_CHAT, role: 'user', content: userMsg, created_at: new Date().toISOString() });
+      await store.put('chat', { recording_id: GLOBAL_CHAT, focus_id: focus, role: 'user', content: userMsg, created_at: new Date().toISOString() });
       try {
-        const reply = await chatGlobal(userMsg, history, await loadConfig(), focus_id);
-        await store.put('chat', { recording_id: GLOBAL_CHAT, role: 'assistant', content: reply, created_at: new Date().toISOString() });
+        const reply = await chatGlobal(userMsg, history, await loadConfig(), focus);
+        await store.put('chat', { recording_id: GLOBAL_CHAT, focus_id: focus, role: 'assistant', content: reply, created_at: new Date().toISOString() });
         return json(200, { reply });
       } catch (err) {
         return json(500, { error: `Erreur IA : ${err.message}` });
@@ -1966,6 +1973,10 @@ ${EDIT_RULE}`;
           for (const key of await reqP(files.index('recording_id').getAllKeys(recId))) files.delete(key);
           const chat = t.objectStore('chat');
           for (const key of await reqP(chat.index('recording_id').getAllKeys(recId))) chat.delete(key);
+          // Conversation de l'assistant global menée depuis cette réunion
+          const gIndex = chat.index('recording_id');
+          const [gKeys, gRows] = await Promise.all([reqP(gIndex.getAllKeys(GLOBAL_CHAT)), reqP(gIndex.getAll(GLOBAL_CHAT))]);
+          gKeys.forEach((key, i) => { if (gRows[i].focus_id === recId) chat.delete(key); });
           recs.delete(recId);
         });
         return json(200, { success: true });

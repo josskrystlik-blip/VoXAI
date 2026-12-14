@@ -211,7 +211,57 @@ function assistantReplies(ctx) {
     assert((await page.textContent('#assistantMessages')).includes('Combien de réunions ?'), 'conversation perdue');
     await page.click('#assistantClearBtn');
     await page.waitForFunction(() => !document.querySelector('#assistantMessages').textContent.includes('Combien de réunions ?'));
-    assert((await page.evaluate(() => fetch('/api/assistant/history').then(r => r.json()))).length === 0, 'historique non effacé');
+    assert((await page.evaluate((id) => fetch('/api/assistant/history?focus_id=' + id).then(r => r.json()), rec.id)).length === 0, 'historique non effacé');
+    await context.close();
+  });
+
+  await t.scenario('Assistant global : une conversation par réunion ouverte, une pour l’accueil', async () => {
+    const g = gemini({ chat: (text) => `Réponse à : ${text.slice(0, 40)}` });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: CONFIG });
+    page.nextPrompt = 'Réunion A';
+    const a = await importAudio(page);
+    page.nextPrompt = 'Réunion B';
+    const b = await importAudio(page);
+    const ask = async (q) => {
+      const n = g.chats.length;
+      await page.fill('#assistantInput', q);
+      await page.press('#assistantInput', 'Enter');
+      await page.waitForFunction((text) => document.querySelector('#assistantMessages').textContent.includes('Réponse à : ' + text), q.slice(0, 40));
+      return g.chats.slice(n);
+    };
+    const panelText = () => page.textContent('#assistantMessages');
+    const showPanel = async () => { if (await page.isHidden('#assistantPanel')) await page.click('#assistantToggleBtn'); };
+    // Question posée depuis la réunion A
+    await page.evaluate((id) => selectRecording(id), a.id);
+    await showPanel();
+    await ask('Question sur A');
+    // Passage à B (panneau ouvert) : la conversation de A n'apparaît pas
+    await page.evaluate((id) => selectRecording(id), b.id);
+    await page.waitForFunction(() => !document.querySelector('#assistantMessages').textContent.includes('Question sur A'));
+    assert((await page.textContent('#assistantContext')).includes(b.title) && (await panelText()).includes('Conversation sur'), 'conversation de la réunion B non annoncée');
+    const [sentB] = await ask('Question sur B');
+    assert(!JSON.stringify(sentB).includes('Question sur A'), 'historique de A transmis à l’IA pour la réunion B');
+    // Retour sur A : sa conversation est retrouvée, pas celle de B
+    await page.evaluate((id) => selectRecording(id), a.id);
+    await page.waitForFunction(() => document.querySelector('#assistantMessages').textContent.includes('Question sur A'));
+    assert(!(await panelText()).includes('Question sur B'), 'conversation de B affichée dans A');
+    // Accueil (aucune réunion ouverte) : conversation à part
+    await page.click('#newRecordBtn');
+    await page.waitForFunction(() => !document.querySelector('#assistantMessages').textContent.includes('Question sur A'));
+    assert(!(await panelText()).includes('Question sur B') && (await panelText()).includes('toutes vos réunions'), 'accueil : conversation d’une réunion affichée');
+    await ask('Question transversale');
+    // Effacer ne vide que la conversation affichée
+    await page.click('#assistantClearBtn');
+    await page.waitForFunction(() => !document.querySelector('#assistantMessages').textContent.includes('Question transversale'));
+    const count = (id) => page.evaluate((i) => fetch('/api/assistant/history' + (i ? '?focus_id=' + i : '')).then(r => r.json()).then(h => h.length), id);
+    assert(await count(null) === 0 && await count(a.id) === 2 && await count(b.id) === 2, `effacement : accueil ${await count(null)}, A ${await count(a.id)}, B ${await count(b.id)}`);
+    // Suppression d'une réunion : sa conversation disparaît aussi
+    await page.evaluate((id) => selectRecording(id), b.id);
+    await page.keyboard.press('Escape'); // le panneau recouvre la barre d'actions
+    await page.click('#deleteRecordBtn');
+    await page.waitForFunction((id) => !state.recordings.some(r => r.id === id), b.id);
+    assert(await count(b.id) === 0, 'conversation de la réunion supprimée conservée');
+    assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
     await context.close();
   });
 
