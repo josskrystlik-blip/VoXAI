@@ -132,6 +132,9 @@ const elements = {
   whisperLocalConfigContainer: document.getElementById('whisperLocalConfigContainer'),
   onPremSttUrl: document.getElementById('onPremSttUrl'),
   onPremSttModel: document.getElementById('onPremSttModel'),
+  orgNameInput: document.getElementById('orgNameInput'),
+  recordContextInput: document.getElementById('recordContextInput'),
+  detailContextInput: document.getElementById('detailContextInput'),
   diarizationEnabled: document.getElementById('diarizationEnabled'),
   diarizationUrl: document.getElementById('diarizationUrl'),
   diarizationFields: document.getElementById('diarizationFields'),
@@ -292,6 +295,7 @@ function openSettingsModal() {
   elements.onPremLlmModel.value = localModel;
   elements.onPremSttUrl.value = state.config.on_prem_stt_url || 'http://localhost:8000/v1';
   elements.onPremSttModel.value = state.config.on_prem_stt_model || 'whisper-1';
+  elements.orgNameInput.value = state.config.org_name || '';
   elements.onPremSttApiKey.value = state.config.on_prem_stt_api_key || '';
   elements.diarizationEnabled.checked = /^(1|true|yes|oui)$/i.test(String(state.config.diarization_enabled));
   elements.diarizationUrl.value = state.config.diarization_url || '';
@@ -436,6 +440,7 @@ function readAiForm() {
     on_prem_llm_model: localLlmModel,
     on_prem_stt_url: elements.onPremSttUrl.value.trim(),
     on_prem_stt_model: elements.onPremSttModel.value.trim() || 'whisper-1',
+    org_name: elements.orgNameInput.value.trim().slice(0, 100),
     on_prem_stt_api_key: elements.onPremSttApiKey.value.trim(),
     diarization_enabled: elements.diarizationEnabled.checked,
     diarization_url: elements.diarizationUrl.value.trim(),
@@ -956,16 +961,25 @@ async function handleRecordingStopped() {
     || (window.VoxSeries && VoxSeries.defaultTitle())
     || 'Conversation du ' + new Date().toLocaleDateString('fr-FR');
 
+  const meetingContext = elements.recordContextInput.value.trim();
   const liveText = state.liveText || '';
   state.liveText = '';
   resetRecorderUI();
   if (window.VoxLive) VoxLive.reset();
   elements.recordTitleInput.value = '';
+  elements.recordContextInput.value = '';
 
-  await uploadAndProcessAudio(audioBlob, customTitle, duration, mimeType, liveText, state.recordSource);
+  await uploadAndProcessAudio(audioBlob, customTitle, duration, mimeType, liveText, state.recordSource, meetingContext);
 }
 
-async function uploadAndProcessAudio(blob, title, duration, mimeType, liveText = '', source = '') {
+/** Contexte saisi sur l'écran d'accueil : lu une fois, puis vidé. */
+function takeMeetingContext() {
+  const text = elements.recordContextInput.value.trim();
+  elements.recordContextInput.value = '';
+  return text;
+}
+
+async function uploadAndProcessAudio(blob, title, duration, mimeType, liveText = '', source = '', meetingContext = '') {
   showToast('Enregistrement de l’audio en local...', '⏳');
 
   try {
@@ -976,7 +990,8 @@ async function uploadAndProcessAudio(blob, title, duration, mimeType, liveText =
         'X-Audio-Duration': duration.toString(),
         'X-Audio-Title': encodeURIComponent(title),
         'X-Series-Id': (window.VoxSeries && VoxSeries.selectedId()) || '',
-        'X-Audio-Source': source || ''
+        'X-Audio-Source': source || '',
+        'X-Audio-Context': encodeURIComponent(meetingContext || '')
       },
       body: blob
     });
@@ -1013,8 +1028,9 @@ async function uploadBatchFilesAndProcess(files) {
     const createRes = await fetch('/api/recordings/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, series_id: (window.VoxSeries && VoxSeries.selectedId()) || null })
+      body: JSON.stringify({ title, series_id: (window.VoxSeries && VoxSeries.selectedId()) || null, context: elements.recordContextInput.value.trim() })
     });
+    elements.recordContextInput.value = '';
     const sessionData = await createRes.json();
     const recId = sessionData.id;
 
@@ -1185,6 +1201,7 @@ function renderRecordingDetails() {
   });
   elements.detailDuration.textContent = formatDuration(rec.duration || 0);
   elements.detailSize.textContent = formatBytes(rec.file_size || 0);
+  elements.detailContextInput.value = rec.context || '';
 
   // File Count Badge & Multi-track Selector
   if (fileCount > 1) {
@@ -2871,7 +2888,7 @@ function setupEventListeners() {
     if (files.length === 1) {
       const file = files[0];
       const title = (window.VoxSeries && VoxSeries.defaultTitle()) || file.name.replace(/\.[^/.]+$/, '');
-      await uploadAndProcessAudio(file, title, 0, file.type || 'audio/webm');
+      await uploadAndProcessAudio(file, title, 0, file.type || 'audio/webm', '', '', takeMeetingContext());
     } else {
       await uploadBatchFilesAndProcess(files);
     }
@@ -2913,6 +2930,20 @@ function setupEventListeners() {
   elements.copyTranscriptBtn.addEventListener('click', copyTranscriptOnly);
   document.getElementById('downloadAudioBtn').addEventListener('click', downloadCurrentAudio);
   document.getElementById('downloadWavBtn').addEventListener('click', downloadCurrentAudioAsWav);
+  // Contexte de la réunion : enregistré à la sortie du champ, pris en compte à la prochaine analyse
+  elements.detailContextInput.addEventListener('change', async () => {
+    const rec = state.activeRecording;
+    if (!rec) return;
+    const res = await fetch(`/api/recordings/${rec.id}/context`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context: elements.detailContextInput.value })
+    });
+    if (res.ok) {
+      const { context } = await res.json();
+      if (context) rec.context = context; else delete rec.context;
+      showToast('Contexte enregistré : relancez l’IA pour l’appliquer', '📝');
+    }
+  });
   document.getElementById('analysisProgressDownload').addEventListener('click', downloadCurrentAudio);
 
   // Actions du plan cochées : enregistrées dans la base locale
@@ -3095,7 +3126,7 @@ function setupEventListeners() {
       if (files.length === 1) {
         const file = files[0];
         const title = file.name.replace(/\.[^/.]+$/, '');
-        await uploadAndProcessAudio(file, title, 0, file.type || 'audio/webm');
+        await uploadAndProcessAudio(file, title, 0, file.type || 'audio/webm', '', '', takeMeetingContext());
       } else {
         await uploadBatchFilesAndProcess(files);
       }
