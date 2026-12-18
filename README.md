@@ -269,7 +269,7 @@ Tests de bout en bout (`tests/e2e/`, lancés par la CI à chaque modification) :
 
 | Fichier | Parcours couverts |
 | :--- | :--- |
-| `dictaphone` | Micro (pause, reprise, annulation, refus), import de plusieurs pistes, synthèse et transcription (orateurs, recherche, actions), copies et exports, téléchargement de l'audio, sauvegarde / restauration |
+| `dictaphone` | Micro (pause, reprise, annulation, refus), import de plusieurs pistes, synthèse et transcription (orateurs, recherche, actions), copies et exports, téléchargement de l'audio, sauvegarde / restauration, titre de la réunion modifiable (protégé contre l'IA) |
 | `mobile` | Téléphone : dictaphone en plein écran, liste en tiroir (ouverture, voile, Échap, fermeture au choix d'un enregistrement), aucun débordement ; ordinateur : colonne repliable et mémorisée |
 | `visio` | Micro + son de la visio mélangés dans une piste (vérifié sur l'audio enregistré), partage sans son, annulé ou arrêté en cours, réunion muette, navigateur sans capture |
 | `pistes` | Sessions à plusieurs pistes : chaque piste transcrite séparément (Gemini ou Whisper avec horodatages), synthèse sur la transcription complète, synthèse par parties d'une longue réunion avec le LLM de l'entreprise, piste vide signalée |

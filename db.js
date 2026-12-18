@@ -1275,6 +1275,7 @@ ${EDIT_RULE}${CHAT_LANG}`;
         ? { confluence_page: { url: str(r.confluence_page.url, 2000), title: str(r.confluence_page.title, 255) } } : {}),
       ...(r.live_transcript ? { live_transcript: str(r.live_transcript, 500000) } : {}),
       ...(r.capture === 'visio' ? { capture: 'visio' } : {}),
+      ...(r.title_locked === true ? { title_locked: true } : {}),
       ...(str(r.context, 2000).trim() ? { context: str(r.context, 2000).trim() } : {})
     };
   }
@@ -1807,7 +1808,7 @@ ${EDIT_RULE}${CHAT_LANG}`;
             await store.put('recordings', {
               ...fresh,
               // Dans une série, le titre daté (« <série> — <date> ») est conservé
-              title: fresh.series_id ? fresh.title : (str(result.title, 300).trim() || fresh.title),
+              title: (fresh.series_id || fresh.title_locked) ? fresh.title : (str(result.title, 300).trim() || fresh.title),
               transcription,
               summary: sanitizeSummary({
                 ...(result.summary || {}),
@@ -1856,8 +1857,9 @@ ${EDIT_RULE}${CHAT_LANG}`;
           const history = Array.isArray(rec.summary_history) ? rec.summary_history : [];
           const last = history.pop();
           if (!last) return json(400, { error: 'Aucune modification à annuler' });
-          await store.put('recordings', { ...rec, summary: last.summary, title: last.title, summary_history: history });
-          return json(200, { success: true, summary: last.summary, title: last.title });
+          const undoTitle = rec.title_locked ? rec.title : last.title;
+          await store.put('recordings', { ...rec, summary: last.summary, title: undoTitle, summary_history: history });
+          return json(200, { success: true, summary: last.summary, title: undoTitle });
         }
         const data = await req.json().catch(() => ({}));
         const segments = Array.isArray(rec.transcription) ? rec.transcription.length : 0;
@@ -1865,7 +1867,7 @@ ${EDIT_RULE}${CHAT_LANG}`;
         if (!summary.executive.trim() && !summary.decisions.length && !summary.action_items.length && !summary.key_points.length) {
           return json(400, { error: 'Synthèse proposée vide ou illisible' });
         }
-        const title = String(data.title || '').trim() || rec.title;
+        const title = rec.title_locked ? rec.title : (String(data.title || '').trim() || rec.title);
         const summary_history = [...(Array.isArray(rec.summary_history) ? rec.summary_history : []),
           { summary: rec.summary, title: rec.title, saved_at: new Date().toISOString() }].slice(-10);
         await store.put('recordings', { ...rec, summary, title, summary_history });
@@ -1935,6 +1937,22 @@ ${EDIT_RULE}${CHAT_LANG}`;
         const { context: _old, ...rest } = rec;
         await store.put('recordings', text ? { ...rest, context: text } : rest);
         return json(200, { success: true, context: text });
+      }
+
+      // Titre saisi à la main : protégé contre l'IA (relance, corrections de l'assistant). auto = retour au titre automatique.
+      if (action === 'title' && method === 'POST') {
+        const rec = await store.get('recordings', recId);
+        if (!rec) return json(404, { error: 'Enregistrement non trouvé' });
+        const { title = '', auto = false } = await req.json().catch(() => ({}));
+        const { title_locked: _l, ...rest } = rec;
+        if (auto) {
+          await store.put('recordings', rest);
+          return json(200, { success: true, title: rec.title, title_locked: false });
+        }
+        const text = str(title, 300).trim();
+        if (!text) return json(400, { error: 'Titre vide' });
+        await store.put('recordings', { ...rest, title: text, title_locked: true });
+        return json(200, { success: true, title: text, title_locked: true });
       }
 
       // Rattachement à une série (ou détachement : series_id vide)
