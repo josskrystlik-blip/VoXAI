@@ -58,6 +58,8 @@ const elements = {
   
   // Recording Details
   detailTitle: document.getElementById('detailTitle'),
+  renameTitleBtn: document.getElementById('renameTitleBtn'),
+  autoTitleBtn: document.getElementById('autoTitleBtn'),
   detailStatusBadge: document.getElementById('detailStatusBadge'),
   detailDate: document.getElementById('detailDate'),
   detailDuration: document.getElementById('detailDuration'),
@@ -1204,6 +1206,7 @@ function renderRecordingDetails() {
   const fileCount = files.length || 1;
 
   elements.detailTitle.textContent = rec.title;
+  elements.autoTitleBtn.classList.toggle('hidden', !rec.title_locked);
   elements.detailDate.textContent = new Date(rec.created_at).toLocaleDateString(VoxI18n.locale, {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
   });
@@ -1697,6 +1700,51 @@ function summaryChanges(current, proposed, currentTitle, proposedTitle) {
   return changes;
 }
 
+/** Titre de la réunion modifiable après coup ; une fois saisi, l'IA ne le remplace plus. */
+async function saveTitle(recId, payload) {
+  const res = await fetch(`/api/recordings/${recId}/title`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (state.activeRecording && state.activeRecording.id === recId) {
+    state.activeRecording.title = data.title;
+    state.activeRecording.title_locked = data.title_locked;
+    elements.detailTitle.textContent = data.title;
+    elements.autoTitleBtn.classList.toggle('hidden', !data.title_locked);
+  }
+  await loadRecordings();
+  return data;
+}
+
+function startTitleEdit() {
+  const rec = state.activeRecording;
+  if (!rec || elements.detailTitle.querySelector('input')) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.maxLength = 300;
+  input.value = rec.title;
+  input.setAttribute('aria-label', 'Titre');
+  input.className = 'w-full bg-slate-900/80 border border-indigo-500/50 rounded-xl px-3 py-1.5 text-white font-bold text-lg focus:outline-none';
+  elements.detailTitle.textContent = '';
+  elements.detailTitle.appendChild(input);
+  elements.renameTitleBtn.classList.add('hidden');
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    const value = input.value.trim();
+    elements.detailTitle.textContent = rec.title;
+    elements.renameTitleBtn.classList.remove('hidden');
+    if (save && value && value !== rec.title) await saveTitle(rec.id, { title: value });
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
 async function refreshAfterSummaryChange(recId) {
   await loadRecordings();
   if (state.activeRecording && state.activeRecording.id === recId) {
@@ -1704,6 +1752,7 @@ async function refreshAfterSummaryChange(recId) {
     state.activeRecording.summary = fresh.summary;
     state.activeRecording.title = fresh.title;
     elements.detailTitle.textContent = fresh.title;
+    state.activeRecording.title_locked = fresh.title_locked;
     renderSummaryTab(fresh.summary);
   }
 }
@@ -2949,6 +2998,9 @@ function setupEventListeners() {
   }
 
   // Details Actions
+  elements.renameTitleBtn.addEventListener('click', startTitleEdit);
+  elements.detailTitle.addEventListener('dblclick', startTitleEdit);
+  elements.autoTitleBtn.addEventListener('click', () => state.activeRecording && saveTitle(state.activeRecording.id, { auto: true }));
   elements.reprocessBtn.addEventListener('click', () => {
     if (state.activeRecording) triggerAIProcessing(state.activeRecording.id);
   });

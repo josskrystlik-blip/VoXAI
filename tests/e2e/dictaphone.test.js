@@ -276,6 +276,57 @@ const wav = fs.readFileSync(AUDIO);
     await context.close();
   });
 
+  await t.scenario('Titre modifiable après coup : protégé contre la relance de l’IA, annulable, retour au titre automatique, sauvegardé', async () => {
+    const { context, page } = await openApp(browser, base, { gemini: gemini(), config: CONFIG });
+    const rec = await importAudio(page);
+    const aiTitle = rec.title;
+    // Échap annule
+    await page.click('#renameTitleBtn');
+    await page.fill('#detailTitle input', 'Brouillon');
+    await page.press('#detailTitle input', 'Escape');
+    assert(await page.textContent('#detailTitle') === aiTitle, 'Échap n’annule pas la saisie');
+    // Titre vide : l'ancien est conservé
+    await page.click('#renameTitleBtn');
+    await page.fill('#detailTitle input', '   ');
+    await page.press('#detailTitle input', 'Enter');
+    assert(await page.textContent('#detailTitle') === aiTitle, 'titre vide accepté');
+    // Entrée valide : fiche et liste à jour
+    await page.click('#renameTitleBtn');
+    await page.fill('#detailTitle input', '  Point Acme — cadrage ');
+    await page.press('#detailTitle input', 'Enter');
+    await page.waitForFunction(() => state.recordings.some(r => r.title === 'Point Acme — cadrage'));
+    assert(await page.textContent('#detailTitle') === 'Point Acme — cadrage', 'fiche non mise à jour');
+    assert((await recording(page, rec.id)).title_locked === true, 'titre non protégé');
+    assert(await page.isVisible('#autoTitleBtn'), 'lien de retour au titre automatique absent');
+    // Relance de l'IA : le titre saisi reste
+    await page.click('#reprocessBtn');
+    await waitAnalysed(page);
+    await page.waitForFunction(() => fetch(`/api/recordings/${state.activeRecording.id}`).then(r => r.json()).then(r => r.status === 'completed'), null, { timeout: 20000, polling: 200 });
+    assert((await recording(page, rec.id)).title === 'Point Acme — cadrage', 'titre écrasé par l’IA');
+    // Sauvegarde puis restauration : titre et protection conservés
+    await page.evaluate(() => openSettingsModal());
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#backupExportBtn')]);
+    const file = path.join(tmp, 'titre-' + dl.suggestedFilename());
+    await dl.saveAs(file);
+    await page.evaluate(id => fetch('/api/recordings/' + id, { method: 'DELETE' }), rec.id);
+    await page.evaluate(() => loadRecordings());
+    await page.setInputFiles('#backupImportInput', file);
+    await page.waitForFunction(() => state.recordings.length === 1);
+    const back = await recording(page, rec.id);
+    assert(back.title === 'Point Acme — cadrage' && back.title_locked === true, 'titre non restauré');
+    // Retour au titre automatique : l'IA reprend la main à la prochaine analyse
+    await page.evaluate(id => { closeSettingsModal(); return selectRecording(id); }, rec.id);
+    await page.click('#autoTitleBtn');
+    await page.waitForFunction(() => !state.activeRecording.title_locked);
+    assert(!(await recording(page, rec.id)).title_locked && !(await page.isVisible('#autoTitleBtn')), 'protection non levée');
+    await page.click('#reprocessBtn');
+    await waitAnalysed(page);
+    await page.waitForFunction(() => fetch(`/api/recordings/${state.activeRecording.id}`).then(r => r.json()).then(r => r.status === 'completed'), null, { timeout: 20000, polling: 200 });
+    assert((await recording(page, rec.id)).title === aiTitle, `titre automatique non rétabli : ${(await recording(page, rec.id)).title}`);
+    assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
+    await context.close();
+  });
+
   await t.scenario('Sauvegarde et restauration (fichier .voxai), rappel de sauvegarde', async () => {
     const { context, page } = await openApp(browser, base, { gemini: gemini(), config: CONFIG });
     const rec = await importAudio(page);

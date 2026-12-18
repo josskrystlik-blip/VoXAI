@@ -904,4 +904,11 @@ VoxI18n.register('en', 'English', {
   "Interface en anglais : suite": "English interface: continued",
   "L’historique « Nouveautés » est traduit en entier, et les dates, libellés et messages des écrans secondaires (séries, Confluence, assistant de démarrage) suivent la langue de l’interface.": "The “What’s new” history is fully translated, and the dates, labels and messages of the secondary screens (series, Confluence, setup wizard) follow the interface language.",
   "Les pages publiées dans Confluence (titres, plan d’action, transcription jointe) sont rédigées dans la langue de l’interface ; le contenu de la synthèse reste dans la langue de la réunion.": "Pages published to Confluence (headings, action plan, attached transcript) are written in the interface language; the summary content stays in the meeting language.",
+  "Modifier le titre": "Edit title",
+  "Revenir au titre automatique": "Back to the automatic title",
+  "Titre": "Title",
+  "Titre de la réunion modifiable": "Editable meeting title",
+  "Le titre d’une réunion se modifie après coup : bouton ✏️ ou double-clic sur le titre, Entrée pour valider, Échap pour annuler.": "A meeting’s title can be edited afterwards: ✏️ button or double-click on the title, Enter to confirm, Esc to cancel.",
+  "Un titre saisi à la main n’est plus remplacé par l’IA (relance de l’analyse, corrections de l’assistant). « Revenir au titre automatique » rend la main à l’IA.": "A title typed by hand is no longer replaced by the AI (analysis re-run, assistant corrections). “Back to the automatic title” gives control back to the AI.",
+  "Dans une série, votre titre remplace le titre daté. Il est conservé dans les sauvegardes et utilisé dans la liste, Confluence, les e-mails et les noms de fichiers.": "In a series, your title replaces the dated title. It is kept in backups and used in the list, Confluence, emails and file names.",
 });
