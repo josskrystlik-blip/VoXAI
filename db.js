@@ -634,18 +634,33 @@ Règles impératives :
     }));
   }
 
+  /**
+   * Continuité des orateurs : une réunion longue est transcrite par parties, et chaque partie numérote
+   * les voix à sa façon. On redonne donc à chaque partie les orateurs déjà identifiés (et la fin de la
+   * partie précédente) pour qu'une même voix garde la même étiquette.
+   */
+  function speakersHint(known, tail) {
+    const names = [...new Set((known || []).map(s => String(s || '').trim()).filter(Boolean))].slice(0, 30);
+    if (!names.length) return '';
+    const ends = (tail || []).filter(s => s && s.text).slice(-2).map(s => `[${s.timestamp || '00:00'}] ${s.speaker || 'Orateur'} : ${String(s.text).slice(0, 140)}`);
+    return `
+
+Continuité des orateurs : les parties précédentes de cet enregistrement ont déjà identifié ces orateurs : ${names.join(', ')}. Si une voix correspond à l'un d'eux, réutilise EXACTEMENT la même étiquette. Ne crée une nouvelle étiquette (« Orateur N », numéroté à la suite) que pour une voix qui n'a pas encore parlé.${ends.length ? `\nFin de la partie précédente, pour reconnaître les voix : ${ends.join(' / ')}` : ''}`;
+  }
+
   async function transcribeTrackWithGemini(af, index, total, cfg, ctx) {
     const chunks = await splitMp3(af);
-    if (!chunks) return transcribeGeminiPart(af, index, total, cfg, ctx);
+    if (!chunks) return transcribeGeminiPart(af, index, total, cfg, { ...(ctx || {}), speakers_hint: speakersHint((ctx && ctx.prior_names) || []) });
     const progress = (ctx && ctx.progress) || NO_PROGRESS;
     const out = [];
     for (let k = 0; k < chunks.length; k++) {
       const c = chunks[k];
       progress.start(`track${index}`, `Transcription (Gemini) · partie ${k + 1}/${chunks.length}`, { current: k + 1, total: chunks.length });
       const part = { ...af, blob: c.blob, mime_type: 'audio/mpeg' };
-      let segs = await transcribeGeminiPart(part, index, total, cfg, ctx);
+      const carry = { ...(ctx || {}), speakers_hint: speakersHint([...((ctx && ctx.prior_names) || []), ...out.map(s => s.speaker)], out) };
+      let segs = await transcribeGeminiPart(part, index, total, cfg, carry);
       // Partie qui s'arrête avant sa fin : un deuxième essai avant d'abandonner
-      if (coverageProblem(segs, c.duration, 'x') && c.duration >= COVERAGE_MIN_SECONDS) segs = await transcribeGeminiPart(part, index, total, cfg, ctx);
+      if (coverageProblem(segs, c.duration, 'x') && c.duration >= COVERAGE_MIN_SECONDS) segs = await transcribeGeminiPart(part, index, total, cfg, carry);
       const problem = coverageProblem(segs, c.duration, `la partie ${k + 1}/${chunks.length} de la piste ${index + 1} (« ${af.name} »)`);
       if (problem) throw new Error(problem);
       for (const seg of segs) out.push({ ...seg, timestamp: clock(c.offset + clockToSeconds(seg.timestamp)) });
@@ -659,7 +674,7 @@ Transcris fidèlement mot à mot cet enregistrement audio${total > 1 ? ` (piste 
 Indique les orateurs distincts et les horodatages réels (depuis le début de cette piste).
 Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
 {"transcription": [{"speaker": "Orateur 1", "timestamp": "00:00", "text": "Texte fidèlement retranscrit..."}]}`;
-    const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) + contextHint(ctx, false) }, ...(await audioParts([af], 'PISTE'))];
+    const parts = [{ text: prompt + captureHint(ctx) + seriesHint(ctx) + contextHint(ctx, false) + ((ctx && ctx.speakers_hint) || '') }, ...(await audioParts([af], 'PISTE'))];
     // Le modèle peut « boucler » (même phrase répétée jusqu'à la limite de longueur) : un nouvel
     // essai avec plus de variété dans la réponse, avant d'abandonner
     let last = null;
@@ -862,7 +877,9 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
       }
       for (let i = 0; i < audioFiles.length; i++) {
         progress.start(`track${i}`);
-        const segs = await transcribeTrackWithGemini(audioFiles[i], i, audioFiles.length, cfg, ctx);
+        // Une personne nommée dans une piste précédente garde le même nom dans les suivantes
+        const prior_names = [...new Set(transcription.map(s => s.speaker).filter(sp => sp && !GENERIC_SPEAKER_RE.test(sp)))];
+        const segs = await transcribeTrackWithGemini(audioFiles[i], i, audioFiles.length, cfg, { ...(ctx || {}), prior_names });
         const problem = coverageProblem(segs, audioFiles[i].duration, `la piste ${i + 1} (« ${audioFiles[i].name} »)`);
         if (problem) { progress.fail(`track${i}`, 'transcription incomplète'); throw new Error(problem); }
         transcription.push(...segs);

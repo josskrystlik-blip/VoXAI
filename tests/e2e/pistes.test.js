@@ -125,6 +125,25 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     await context.close();
   });
 
+  await t.scenario('Deux pistes Gemini : une personne nommée dans la piste 1 garde son nom dans la piste 2 (les « Orateur N » ne sont pas partagés)', async () => {
+    const g = gemini({
+      analysis: (body) => trackOf(body) === 'salle.wav'
+        ? { transcription: [{ speaker: 'Alice', timestamp: '00:01', text: 'Bonjour.' }, { speaker: 'Orateur 2', timestamp: '00:05', text: 'Salut.' }] }
+        : { transcription: [{ speaker: 'Orateur 1', timestamp: '00:02', text: 'Oui.' }] },
+      synthesis: () => SUMMARY('Deux pistes.', [1])
+    });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: GEMINI });
+    await importTracks(page, ['salle.wav', 'visio.wav']);
+    const ptext = (b) => b.contents[0].parts.map(x => x.text || '').join('\n');
+    const first = g.analyses.find(b => trackOf(b) === 'salle.wav');
+    const second = g.analyses.find(b => trackOf(b) === 'visio.wav');
+    assert(first && second, 'requêtes par piste absentes');
+    assert(!/Continuité des orateurs/.test(ptext(first)), 'consigne de continuité sur la piste 1');
+    assert(/Continuité des orateurs[^\n]*: Alice\./.test(ptext(second)), 'nom de la piste 1 absent de la piste 2');
+    assert(!/Orateur 2/.test(ptext(second).split('Continuité')[1] || ''), '« Orateur N » partagé entre pistes');
+    await context.close();
+  });
+
   await t.scenario('Réunion longue (50 min) : Gemini transcrit par parties, horodatages décalés ; transcription trop courte refusée', async () => {
     const mp3 = Buffer.alloc(2000000, 0xAB);
     for (let i = 0; i < mp3.length; i += 1000) { mp3[i] = 0xFF; mp3[i + 1] = 0xFB; } // trames factices
@@ -155,6 +174,17 @@ const SUMMARY = (executive, refs = [1]) => ({ title: 'Réunion multi-pistes', su
     const stamps = rec.transcription.map(s => s.timestamp).join(' ');
     assert(stamps === '00:10 09:00 10:10 19:00 20:10 29:00 30:10 39:00 40:10 49:00', `horodatages : ${stamps}`);
     assert(g.syntheses.length === 1 && JSON.stringify(g.syntheses[0]).includes('[20:10]'), 'synthèse sur la transcription complète');
+    // Continuité des orateurs : la 1re partie n'a aucune consigne, les suivantes reçoivent les orateurs déjà identifiés
+    const ptext = (b) => b.contents[0].parts.map(x => x.text || '').join('\n');
+    assert(!/Continuité des orateurs/.test(ptext(g.analyses[0])), 'consigne de continuité dès la 1re partie');
+    for (let k = 1; k < 5; k++) assert(/Continuité des orateurs[^\n]*: A, B\./.test(ptext(g.analyses[k])) && /Fin de la partie précédente[^\n]*B : Fin de partie\./.test(ptext(g.analyses[k])), `partie ${k + 1} : orateurs précédents absents`);
+    // Contexte saisi : transmis à CHAQUE partie
+    await page.evaluate(id => fetch(`/api/recordings/${id}/context`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: 'Acme : Alice et Bruno.' }) }), rec.id);
+    g.analyses.length = 0;
+    await page.click('#reprocessBtn');
+    for (let i = 0; i < 300 && g.analyses.length < 5; i++) await new Promise(r => setTimeout(r, 100));
+    await page.waitForFunction(() => fetch(`/api/recordings/${state.activeRecording.id}`).then(r => r.json()).then(r => r.status === 'completed'), null, { timeout: 20000, polling: 200 });
+    assert(g.analyses.length === 5 && g.analyses.every(b => /Acme : Alice et Bruno\./.test(ptext(b))), `contexte absent de certaines parties (${g.analyses.length} requêtes, ${g.analyses.filter(b => /Acme/.test(ptext(b))).length} avec contexte)`);
     // Parties qui s'arrêtent trop tôt : deuxième essai, puis erreur explicite (rien d'« analysé » à moitié)
     short = true;
     g.analyses.length = 0;
