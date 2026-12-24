@@ -5,7 +5,7 @@
  * Transformers.js et ONNX Runtime Web, livrés dans vendor/ai (aucun CDN). Les fichiers d'un modèle
  * sont téléchargés une fois puis conservés dans le cache « voxai-models » du navigateur.
  *
- * Messages reçus  : { id, cmd, ... }   cmd = probe | load | run | transcribe | dispose
+ * Messages reçus  : { id, cmd, ... }   cmd = probe | load | run | transcribe | generate | dispose
  * Messages émis   : { id, ok: true, result } | { id, ok: false, error } | { id, progress }
  */
 import { env, pipeline, TextStreamer } from './vendor/ai/transformers.min.js';
@@ -40,12 +40,15 @@ async function load(msg, report) {
   const { task, model, host, dtype, device: wanted } = msg;
   const gpu = wanted === 'wasm' ? null : await webgpuAdapter();
   let device = gpu ? 'webgpu' : 'wasm';
-  if (loaded && loaded.key === JSON.stringify([task, model, host || '', dtype || '', device])) return { device, reused: true };
+  const dkey = JSON.stringify(dtype || '');
+  if (loaded && loaded.key === JSON.stringify([task, model, host || '', dkey, device])) return { device, reused: true };
   await dispose();
   env.remoteHost = (host || DEFAULT_HOST).replace(/\/*$/, '/');
   const t0 = performance.now();
   const options = { device, progress_callback: (p) => report(p) };
-  if (dtype) options.dtype = dtype;
+  // dtype : une valeur, ou { webgpu: …, wasm: … } selon le calcul réellement utilisé
+  const dtypeFor = (d) => (dtype && typeof dtype === 'object' ? dtype[d] : dtype);
+  if (dtypeFor(device)) options.dtype = dtypeFor(device);
   let pipe;
   try {
     pipe = await pipeline(task, model, options);
@@ -53,9 +56,11 @@ async function load(msg, report) {
     if (device !== 'webgpu') throw err;
     // Carte graphique annoncée mais inutilisable (pilote, mémoire…) : repli sur le processeur.
     device = 'wasm';
-    pipe = await pipeline(task, model, { ...options, device });
+    const retry = { ...options, device };
+    if (dtypeFor(device)) retry.dtype = dtypeFor(device); else delete retry.dtype;
+    pipe = await pipeline(task, model, retry);
   }
-  loaded = { key: JSON.stringify([task, model, host || '', dtype || '', device]), task, pipe, device };
+  loaded = { key: JSON.stringify([task, model, host || '', dkey, device]), task, pipe, device };
   return { device, load_ms: Math.round(performance.now() - t0) };
 }
 
@@ -108,6 +113,23 @@ async function run(msg) {
   return { output, device, ms: Math.round(performance.now() - t0), heap_mb: heap, ...metrics };
 }
 
+/** Génération de texte (synthèse) : { text, tokens, device, ms }. Progression : { tokens } tous les 8 jetons. */
+async function generate(msg, report) {
+  if (!loaded || loaded.task !== 'text-generation') throw new Error('Aucun modèle de synthèse chargé');
+  const { pipe } = loaded;
+  const t0 = performance.now();
+  let count = 0;
+  const streamer = new TextStreamer(pipe.tokenizer, {
+    skip_prompt: true,
+    callback_function: () => {},
+    token_callback_function: () => { count += 1; if (count % 8 === 0) report({ tokens: count }); }
+  });
+  const res = await pipe(msg.messages, { max_new_tokens: msg.max_new_tokens || 800, do_sample: false, repetition_penalty: msg.repetition_penalty || 1.1, streamer });
+  const generated = res && res[0] && res[0].generated_text;
+  const text = (Array.isArray(generated) ? (generated[generated.length - 1] || {}).content : String(generated || '')) || '';
+  return { text, tokens: count, device: loaded.device, ms: Math.round(performance.now() - t0) };
+}
+
 /** Transcription d'un extrait (mono 16 kHz) : passages { start, end, text } en secondes, depuis le début de l'extrait. */
 async function transcribe(msg) {
   if (!loaded || loaded.task !== 'automatic-speech-recognition') throw new Error('Aucun modèle de transcription chargé');
@@ -136,6 +158,7 @@ self.onmessage = async (e) => {
     }
     if (msg.cmd === 'load') return reply({ ok: true, result: await load(msg, (p) => reply({ progress: p })) });
     if (msg.cmd === 'run') return reply({ ok: true, result: await run(msg) });
+    if (msg.cmd === 'generate') return reply({ ok: true, result: await generate(msg, (p) => reply({ progress: p })) });
     if (msg.cmd === 'transcribe') return reply({ ok: true, result: await transcribe(msg) });
     if (msg.cmd === 'dispose') { await dispose(); return reply({ ok: true, result: {} }); }
     reply({ ok: false, error: `commande inconnue : ${msg.cmd}` });

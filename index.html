@@ -159,7 +159,7 @@
 
       <!-- Version (à mettre à jour à chaque release : la release vérifie qu'elle correspond au tag) -->
       <div class="px-4 py-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500">
-        <span>VoxAI <span id="appVersion" class="font-mono">v1.19.0</span></span>
+        <span>VoxAI <span id="appVersion" class="font-mono">v1.20.0</span></span>
         <button type="button" id="installAppBtn" class="hidden font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition" title="Installer VoxAI comme une application (fonctionne hors ligne)">📲 Installer</button>
         <button type="button" id="versionsBtn" class="font-semibold text-indigo-400 hover:text-indigo-300 hover:underline transition" title="Historique des versions">Nouveautés</button>
       </div>
@@ -843,7 +843,7 @@
           <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-violet-300">
             <span>🧠</span> Modèles sur l'appareil (hors ligne)
           </div>
-          <p class="text-[11px] text-slate-400 leading-relaxed">Petits modèles d'IA exécutés dans ce navigateur, sans serveur ni réseau une fois téléchargés. Plus lents et moins précis que Gemini : essayez-les avec « Tester » avant de les adopter. Le modèle de transcription peut déjà transcrire vos enregistrements (case ci-dessous) ; la synthèse sur l'appareil n'est pas encore disponible.</p>
+          <p class="text-[11px] text-slate-400 leading-relaxed">Petits modèles d'IA exécutés dans ce navigateur, sans serveur ni réseau une fois téléchargés. Plus lents et moins précis que Gemini : essayez-les avec « Tester » avant de les adopter. Les modèles choisis peuvent transcrire vos enregistrements et rédiger leur synthèse (cases ci-dessous).</p>
           <p id="odSupport" class="text-[11px] text-slate-300 leading-relaxed"></p>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
@@ -857,6 +857,10 @@
             <div>
               <label for="odLlmSelect" class="block text-[11px] font-semibold text-slate-300 mb-1">Synthèse (modèle de langage)</label>
               <select id="odLlmSelect" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-violet-500"></select>
+              <label class="flex items-start gap-2 mt-2 text-[11px] text-slate-300 leading-relaxed cursor-pointer">
+                <input type="checkbox" id="odLlmUse" class="mt-0.5 rounded text-purple-600 focus:ring-0">
+                <span>Rédiger mes synthèses avec ce modèle : aucun texte ne quitte cet ordinateur. Très lent et moins fiable qu'un LLM d'entreprise ou Gemini ; les « Mes notes » ne sont pas rédigées dans ce mode.</span>
+              </label>
             </div>
           </div>
           <ul id="odList" class="space-y-2"></ul>
@@ -985,7 +989,17 @@
       </div>
       <div id="versionsList" class="overflow-y-auto p-6 space-y-5">
         <section class="version-entry">
-          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.19.0</span> — Transcription sur l’appareil <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.20.0</span> — Synthèse sur l’appareil <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <p class="text-[11px] text-slate-500 mb-1.5">24 décembre 2026</p>
+          <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
+            <li>Nouveau : le modèle de langage installé dans « Modèles sur l’appareil » peut rédiger la synthèse (case « Rédiger mes synthèses avec ce modèle »). Avec la transcription sur l’appareil, rien ne quitte plus votre ordinateur. Attendez-vous à des temps longs et à une qualité inférieure à Gemini : mesurez d’abord avec « Tester ».</li>
+            <li>Les réunions sont synthétisées par parties courtes (adaptées à un petit modèle), puis consolidées par groupes. Si le modèle ne produit pas un JSON valide, son texte est conservé comme résumé ; en cas d’échec, la transcription est conservée.</li>
+            <li>Les modèles de langage du catalogue utilisent maintenant des poids quantifiés en 4 bits : environ 0,5 à 1,2 Go au lieu de 2 à 4 Go, et plus rapides. Supprimez puis retéléchargez les modèles déjà installés pour profiter du gain. L’identifiant de Llama 3.2 est corrigé.</li>
+            <li>Dans ce mode, les « Mes notes » ne sont pas rédigées (le petit modèle n’est pas assez fiable pour citer ses sources) ; l’assistant IA utilise toujours Gemini ou le LLM de l’entreprise, ce que le bilan de confidentialité indique.</li>
+          </ul>
+        </section>
+        <section class="version-entry">
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.19.0</span> — Transcription sur l’appareil</h4>
           <p class="text-[11px] text-slate-500 mb-1.5">24 décembre 2026</p>
           <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
             <li>Nouveau : le modèle Whisper installé dans « Modèles sur l’appareil » peut transcrire vos enregistrements (case « Transcrire mes enregistrements avec ce modèle »). L’audio ne quitte pas votre ordinateur, avec Gemini comme avec votre LLM de l’entreprise pour la synthèse. Plus lent qu’un serveur : la progression s’affiche par pourcentage.</li>

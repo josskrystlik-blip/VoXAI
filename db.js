@@ -38,6 +38,7 @@
     diarization_url: '',
     ui_language: '', // langue de l'interface : vide = celle du navigateur
     org_name: '', // organisation de l'utilisateur : point de vue des synthèses
+    ondevice_llm_use: false, // rédiger les synthèses avec ce modèle (aucun texte ne quitte l'appareil)
     ondevice_stt_use: false, // transcrire les enregistrements avec ce modèle (l'audio ne quitte pas l'appareil)
     ondevice_stt_model: '', // modèle de transcription sur l'appareil (réf. « type:identifiant@hôte »)
     ondevice_llm_model: '', // modèle de synthèse sur l'appareil
@@ -1070,8 +1071,34 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
     return transcription;
   }
 
+  /** Synthèse par le modèle de langage de l'appareil demandée (réglage coché et modèle choisi). */
+  const llmOnDevice = (cfg) => truthy(cfg.ondevice_llm_use) && !!String(cfg.ondevice_llm_model || '').trim();
+
+  /** Texte brut d'un modèle trop petit pour respecter le JSON : conservé comme résumé plutôt que perdu. */
+  function rawSummary(text) {
+    const t = String(text || '').replace(/```[a-z]*/gi, '').trim();
+    return { summary: { executive: (t || 'Le modèle sur l’appareil n’a produit aucun texte.').slice(0, 2000), key_points: [], decisions: [], action_items: [], tags: ['SurAppareil'] } };
+  }
+
+  /** Demande au modèle de l'appareil : réponse JSON, ou à défaut le texte brut en guise de résumé. */
+  async function askDevice(cfg, prompt, ctx) {
+    if (!window.VoxLocalAI || !VoxLocalAI.generate) throw new Error('moteur d’IA sur l’appareil indisponible');
+    const progress = (ctx && ctx.progress) || NO_PROGRESS;
+    const label = (ctx && ctx.stepLabel) || 'Synthèse sur l’appareil';
+    const step = (ctx && ctx.stepId) || 'synth';
+    const res = await VoxLocalAI.generate([
+      { role: 'system', content: 'Tu es un analyste IA de réunions. Tu réponds UNIQUEMENT par un objet JSON pur et valide, sans markdown ni commentaire.' },
+      { role: 'user', content: prompt }
+    ], {
+      maxTokens: 900,
+      onProgress: (p) => progress.start(step, p.phase === 'load' ? `${label} : chargement du modèle ${p.label} (${Math.round((p.ratio || 0) * 100)} %)` : `${label} (${p.label}) : ${p.tokens || 0} jetons écrits`, ctx && ctx.stepCount)
+    });
+    try { return cleanJson(res.text); } catch { return rawSummary(res.text); }
+  }
+
   /** Demande JSON au moteur choisi (Gemini, ou LLM de l'entreprise) : réponse analysée. */
-  async function askJson(cfg, prompt) {
+  async function askJson(cfg, prompt, ctx) {
+    if (llmOnDevice(cfg)) return askDevice(cfg, prompt, ctx);
     if (cfg.provider === 'gemini') {
       const { text, truncated } = await geminiGenerate(cfg, {
         contents: [{ parts: [{ text: prompt }] }],
@@ -1089,6 +1116,9 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
   // Au-delà, la transcription est résumée par parties (LLM de l'entreprise à mémoire de travail
   // limitée : un texte trop long y est tronqué sans avertissement, souvent par le début).
   const LOCAL_PART_CHARS = 40000;
+  // Modèle de l'appareil (petit, lent, contexte court) : parties de ~6000 caractères (≈ 2000 jetons) ; consolidation par groupes
+  const DEVICE_PART_CHARS = 6000;
+  const DEVICE_GROUP = 6;
 
   /** Lignes numérotées de la transcription (#1, #2…), utilisées pour les références de la synthèse. */
   function numberedLines(transcription, multi) {
@@ -1099,11 +1129,11 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
   }
 
   /** Parties d'au plus LOCAL_PART_CHARS caractères, sans jamais mélanger deux pistes. */
-  function splitParts(lines) {
+  function splitParts(lines, limit = LOCAL_PART_CHARS) {
     const parts = [];
     for (const l of lines) {
       const cur = parts[parts.length - 1];
-      if (cur && cur.track === l.track && cur.size + l.line.length < LOCAL_PART_CHARS) { cur.lines.push(l.line); cur.size += l.line.length + 1; }
+      if (cur && cur.track === l.track && cur.size + l.line.length < limit) { cur.lines.push(l.line); cur.size += l.line.length + 1; }
       else parts.push({ track: l.track, lines: [l.line], size: l.line.length });
     }
     return parts;
@@ -1129,7 +1159,9 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
 }`;
 
     const progress = (ctx && ctx.progress) || NO_PROGRESS;
-    if (cfg.provider === 'gemini' || total <= LOCAL_PART_CHARS) {
+    const onDevice = llmOnDevice(cfg);
+    const limit = onDevice ? DEVICE_PART_CHARS : LOCAL_PART_CHARS;
+    if (cfg.provider === 'gemini' && !onDevice || total <= limit) {
       const prompt = `Tu es l'analyste IA d'un dictaphone intelligent.
 Voici la transcription complète de ${audioFiles.length} enregistrement(s) (${filesDesc}) :
 
@@ -1141,11 +1173,11 @@ Tu dois répondre EXCLUSIVEMENT avec un objet JSON valide (sans aucun commentair
 ${schema}
 
 Chaque ligne de la transcription commence par son numéro (#1, #2...). ${REFS_RULE}`;
-      return askJson(cfg, prompt + context + notesHint(ctx));
+      return askJson(cfg, prompt + context + (onDevice ? '' : notesHint(ctx)), { ...(ctx || {}), stepLabel: 'Synthèse sur l’appareil' });
     }
 
     // Transcription trop longue pour le LLM de l'entreprise : synthèse par parties, puis consolidation
-    const parts = splitParts(lines);
+    const parts = splitParts(lines, limit);
     const partials = [];
     for (let k = 0; k < parts.length; k++) {
       const p = parts[k];
@@ -1159,27 +1191,39 @@ Voici la partie ${k + 1} sur ${parts.length} de la transcription d'une réunion 
 Résume CETTE partie sans rien omettre d'important (sujets, décisions, actions avec responsables et échéances). Réponds EXCLUSIVEMENT avec un objet JSON valide :
 {"summary": ${SUMMARY_SCHEMA('de cette partie ')}}
 
-Chaque ligne commence par son numéro (#n) : utilise ces numéros dans les "refs".` + context + notesPriorityHint(ctx));
+Chaque ligne commence par son numéro (#n) : utilise ces numéros dans les "refs".` + context + (onDevice ? '' : notesPriorityHint(ctx)), { ...(ctx || {}), stepLabel: `Synthèse sur l’appareil : partie ${k + 1}/${parts.length}`, stepCount: { current: k + 1, total: parts.length + 1 } });
       partials.push({ partie: k + 1, piste: p.track, fichier: af.name || '', synthese: partial.summary || partial });
     }
     progress.start('synth', `Synthèse par parties : consolidation des ${parts.length} parties`, { current: parts.length + 1, total: parts.length + 1 });
-    return askJson(cfg, `Tu es l'analyste IA d'un dictaphone intelligent.
-La transcription d'une réunion (${filesDesc}) était trop longue pour être analysée d'un seul tenant : elle a été résumée en ${parts.length} parties, dans l'ordre chronologique de chaque piste. Voici ces synthèses partielles (JSON) :
+    const consolidate = (items, final) => askJson(cfg, `Tu es l'analyste IA d'un dictaphone intelligent.
+La transcription d'une réunion (${filesDesc}) était trop longue pour être analysée d'un seul tenant : elle a été résumée en ${parts.length} parties, dans l'ordre chronologique de chaque piste. Voici ${final ? 'ces' : 'quelques'} synthèses partielles (JSON) :
 
-${JSON.stringify(partials)}
+${JSON.stringify(items)}
 
-Produis la synthèse finale, consolidée et sans doublons, de TOUTE la réunion : reprends tous les sujets, décisions et actions de toutes les parties.${coverage}
+Produis ${final ? 'la synthèse finale, consolidée et sans doublons, de TOUTE la réunion' : 'une synthèse intermédiaire, sans doublons, de ces parties'} : reprends tous les sujets, décisions et actions.${coverage}
 Conserve les numéros de "refs" des synthèses partielles (ils désignent les lignes de la transcription complète).
 Tu dois répondre EXCLUSIVEMENT avec un objet JSON valide respectant exactement cette structure :
 
-${schema}` + context + notesPriorityHint(ctx));
+${schema}` + context + (onDevice ? '' : notesPriorityHint(ctx)), { ...(ctx || {}), stepLabel: 'Synthèse sur l’appareil : consolidation', stepCount: { current: parts.length + 1, total: parts.length + 1 } });
+    if (!onDevice) return consolidate(partials, true);
+    // Petit modèle : consolidation par groupes de DEVICE_GROUP parties, tant que le total dépasse un contexte raisonnable
+    let level = partials;
+    while (level.length > DEVICE_GROUP) {
+      const next = [];
+      for (let i = 0; i < level.length; i += DEVICE_GROUP) {
+        const r = await consolidate(level.slice(i, i + DEVICE_GROUP), false);
+        next.push({ partie: `${i + 1}-${Math.min(level.length, i + DEVICE_GROUP)}`, synthese: r.summary || r });
+      }
+      level = next;
+    }
+    return consolidate(level, true);
   }
 
   async function processRecording(audioFiles, cfg, ctx) {
     const progress = (ctx && ctx.progress) || NO_PROGRESS;
     const mb = (b) => `${Math.max(0.1, Math.round((b && b.size || 0) / 1e5) / 10).toLocaleString('fr-FR')} Mo`;
     // Une seule piste avec Gemini : transcription et synthèse en une requête
-    if (cfg.provider === 'gemini' && !sttOnDevice(cfg) && audioFiles.length === 1 && !((Number(audioFiles[0].duration) || 0) > LONG_AUDIO_SECONDS)) {
+    if (cfg.provider === 'gemini' && !sttOnDevice(cfg) && !llmOnDevice(cfg) && audioFiles.length === 1 && !((Number(audioFiles[0].duration) || 0) > LONG_AUDIO_SECONDS)) {
       progress.plan([{ id: 'gemini', label: `Analyse par Gemini (transcription et synthèse) · audio de ${mb(audioFiles[0].blob)}` }, { id: 'save', label: 'Enregistrement du compte rendu' }]);
       progress.start('gemini');
       const result = await processWithGemini(audioFiles, cfg, ctx);
@@ -1192,7 +1236,7 @@ ${schema}` + context + notesPriorityHint(ctx));
     // synthèse est faite sur la transcription complète (aucune piste ne peut être laissée de côté)
     const viaGemini = !sttOnDevice(cfg) && (cfg.provider === 'gemini' || cfg.local_stt_mode === 'cloud');
     const stt = sttOnDevice(cfg) ? 'sur l’appareil' : viaGemini ? 'Gemini' : `Whisper · ${hostOfUrl(cfg.on_prem_stt_url || 'http://localhost:8000/v1')}`;
-    const llmName = cfg.provider === 'gemini' ? 'Gemini' : `LLM ${localChatUrl(cfg).model} · ${hostOfUrl(localChatUrl(cfg).base)}`;
+    const llmName = llmOnDevice(cfg) ? 'modèle sur l’appareil' : cfg.provider === 'gemini' ? 'Gemini' : `LLM ${localChatUrl(cfg).model} · ${hostOfUrl(localChatUrl(cfg).base)}`;
     progress.plan([
       ...audioFiles.map((af, i) => ({ id: `track${i}`, label: `Transcription ${audioFiles.length > 1 ? `piste ${i + 1}/${audioFiles.length} « ${af.name} » ` : ''}(${stt}) · ${mb(af.blob)}` })),
       { id: 'synth', label: `Synthèse de la transcription complète (${llmName})` },
@@ -1210,8 +1254,8 @@ ${schema}` + context + notesPriorityHint(ctx));
       progress.done('synth');
     } catch (err) {
       // La transcription sur l'appareil est longue : en cas d'échec de la synthèse, elle est conservée pour la prochaine tentative
-      if (sttOnDevice(cfg)) err.partialTranscription = transcription;
-      if (cfg.provider === 'gemini' || /HTTP|accès refusé|Délai|fetch|network/i.test(err.message)) throw err;
+      if (sttOnDevice(cfg) || llmOnDevice(cfg)) err.partialTranscription = transcription;
+      if (cfg.provider === 'gemini' || llmOnDevice(cfg) || /HTTP|accès refusé|Délai|fetch|network/i.test(err.message)) throw err;
       // LLM de l'entreprise : réponse non JSON → transcription conservée, synthèse minimale
       console.warn('[LLM local] Réponse non standard :', err);
       const { model } = localChatUrl(cfg);
@@ -1224,7 +1268,8 @@ ${schema}` + context + notesPriorityHint(ctx));
       };
     }
     // Réunion longue (synthèse par parties) : les notes sont enrichies par un appel dédié, sur les extraits utiles
-    if (sanitizeNotes(ctx && ctx.notes).length && !Array.isArray(parsed.notes)) {
+    if (llmOnDevice(cfg)) parsed.notes_skipped = true; // le petit modèle ne rédige pas les notes : voir README
+    else if (sanitizeNotes(ctx && ctx.notes).length && !Array.isArray(parsed.notes)) {
       try { parsed.notes = await enrichNotes(transcription, audioFiles, cfg, ctx); } catch (err) { console.warn('[Notes] enrichissement impossible :', err); parsed.notes = []; }
     }
     return { ...parsed, title: parsed.title || fallbackTitle, language: parsed.language || 'fr', transcription };
@@ -2001,7 +2046,7 @@ ${EDIT_RULE}${CHAT_LANG}`;
         const series = rec.series_id ? await store.get('series', rec.series_id) : null;
         const openActions = series ? await openActionsBefore(rec) : [];
         const notesUsed = sanitizeNotes(rec.notes);
-        const reuse = sttOnDevice(cfg) && rec.transcription_device && rec.transcription_device.files === audioFiles.length && Array.isArray(rec.transcription) && rec.transcription.length ? rec.transcription : null;
+        const reuse = (sttOnDevice(cfg) || llmOnDevice(cfg)) && rec.transcription_device && rec.transcription_device.files === audioFiles.length && Array.isArray(rec.transcription) && rec.transcription.length ? rec.transcription : null;
         await store.put('recordings', { ...rec, status: 'processing', error_message: null });
         const progress = progressReporter(recId);
         const start = Date.now();
@@ -2023,9 +2068,9 @@ ${EDIT_RULE}${CHAT_LANG}`;
               }, null, transcription.length),
               status: 'completed',
               transcription_device: undefined,
-              ...(notesUsed.length ? { notes_result: buildNotesResult(result.notes, notesUsed, transcription) } : {})
+              ...(notesUsed.length && !result.notes_skipped ? { notes_result: buildNotesResult(result.notes, notesUsed, transcription) } : {})
             });
-            if (!notesUsed.length && fresh.notes_result) { const now = await store.get('recordings', recId); delete now.notes_result; await store.put('recordings', now); }
+            if ((!notesUsed.length || result.notes_skipped) && fresh.notes_result) { const now = await store.get('recordings', recId); delete now.notes_result; await store.put('recordings', now); }
           }
           const saved = await store.get('recordings', recId);
           progress.done('save');

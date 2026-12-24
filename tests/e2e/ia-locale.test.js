@@ -20,6 +20,9 @@ const HOST = 'https://models.example.test/';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 const STT_KEY = 'stt:onnx-community/whisper-base@https://huggingface.co/';
 const SEGMENTS = [{ start: 0, end: 4, text: 'Bonjour à tous, on valide le budget de cent vingt mille euros.' }, { start: 4.5, end: 9, text: 'Bob envoie le devis avant vendredi.' }];
+const LLM_KEY = 'llm:onnx-community/Qwen2.5-0.5B-Instruct@https://huggingface.co/';
+const DEVICE_CFG = { provider: 'local', local_llm_url: 'https://llm.corp.test/v1', local_llm_model: 'gpt-oss-120b', on_prem_stt_url: 'https://whisper.corp.test/v1', ondevice_stt_model: STT_KEY, ondevice_stt_use: true, ondevice_llm_model: LLM_KEY, ondevice_llm_use: true };
+const DEVICE_JSON = { title: 'Réunion budget', language: 'fr', summary: { executive: 'Budget validé sur l’appareil.', key_points: [{ text: 'Budget de 120 k€', refs: [1] }], decisions: [{ text: 'Lancer en janvier', refs: [1] }], action_items: [{ task: 'Envoyer le devis', assignee: 'Bob', deadline: 'À définir', status: 'todo', refs: [2] }], tags: ['budget'] } };
 const TINY = { id: 'tiny-embed', kind: 'stt', task: 'feature-extraction', host: HOST, label: 'Mini modèle', source: 'url' };
 
 /** Serveur de modèles simulé : sert tests/e2e/fixtures/<modèle>/… selon l'adresse « /<modèle>/resolve/main/<fichier> ». */
@@ -255,6 +258,85 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
     await page.evaluate((k) => { state.config.ondevice_stt_model = k; }, STT_KEY);
     const missing = await page.evaluate(() => VoxLocalAI.transcribeFile(new Blob([]), {}).then(() => '', e => e.message));
     assert(/n’est pas installé/.test(missing), `non installé : ${missing}`);
+    await context.close();
+  });
+
+  /** Remplace le moteur de l'appareil par des simulations (transcription et génération) et note les appels. */
+  const stubEngine = (page, { segments = SEGMENTS, text = JSON.stringify(DEVICE_JSON), fail = false } = {}) => page.evaluate(({ segments, text, fail }) => {
+    window.__stt = 0; window.__gen = [];
+    VoxLocalAI.transcribeFile = async () => { window.__stt++; return { segments, device: 'wasm', model: 'Whisper base' }; };
+    VoxLocalAI.generate = async (messages, opts) => { window.__gen.push(messages); if (fail) throw new Error('mémoire insuffisante'); opts.onProgress({ phase: 'run', tokens: 8, label: 'Qwen' }); return { text, tokens: 8, device: 'wasm', model: 'Qwen' }; };
+  }, { segments, text, fail });
+
+  await t.scenario('Synthèse sur l’appareil : aucun texte ne part ailleurs, résultat enregistré, notes non rédigées dans ce mode', async () => {
+    const llm = llmServer(), whisper = whisperServer(), g = gemini();
+    const { context, page } = await openApp(browser, base, { servers: { 'llm.corp.test': llm.handler, 'whisper.corp.test': whisper.handler }, gemini: g, config: DEVICE_CFG });
+    await stubEngine(page);
+    await page.evaluate(() => { document.getElementById('recordNotesInput').value = 'budget 120 k€'; document.getElementById('recordNotesInput').dispatchEvent(new Event('input')); });
+    const rec = await importAudio(page);
+    assert(rec.status === 'completed', `statut : ${rec.status} ${rec.error_message || ''}`);
+    assert(await page.evaluate(() => window.__gen.length) === 1, 'une seule génération attendue (transcription courte)');
+    const prompt = await page.evaluate(() => JSON.stringify(window.__gen[0]));
+    assert(/budget de cent vingt mille/.test(prompt), 'transcription absente du prompt');
+    assert(!/Notes prises par l.utilisateur/.test(prompt), 'consigne des notes envoyée au petit modèle');
+    assert(llm.calls.length === 0 && whisper.calls === 0 && g.analyses.length + g.syntheses.length === 0, `texte ou audio parti ailleurs : LLM ${llm.calls.length}, Whisper ${whisper.calls}, Gemini ${g.analyses.length + g.syntheses.length}`);
+    assert(/Budget validé sur l’appareil/.test(rec.summary.executive) && rec.title === 'Réunion budget' && rec.summary.action_items[0].assignee === 'Bob', `synthèse : ${JSON.stringify(rec.summary)}`);
+    assert(!rec.notes_result, 'notes rédigées par le petit modèle (non prévu)');
+    const flows = await page.evaluate(() => dataFlows(state.config).flows.map(f => `${f.label}=${f.dest}|${f.cloud}`));
+    assert(flows.some(f => /^Texte → synthèse=Cet ordinateur/.test(f) && /false$/.test(f)), `bilan : ${flows}`);
+    assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
+    await context.close();
+  });
+
+  await t.scenario('Synthèse sur l’appareil : réunion longue en parties, consolidation par groupes, taille des parties limitée', async () => {
+    const segments = Array.from({ length: 90 }, (_, i) => ({ start: i * 20, end: i * 20 + 19, text: `Sujet ${i} : ` + 'mot '.repeat(120) }));
+    const { context, page } = await openApp(browser, base, { config: DEVICE_CFG });
+    await stubEngine(page, { segments });
+    const rec = await importAudio(page);
+    assert(rec.status === 'completed', `statut : ${rec.status} ${rec.error_message || ''}`);
+    const sizes = await page.evaluate(() => window.__gen.map(m => m[1].content.length));
+    const parts = sizes.length;
+    assert(parts >= 12, `parties + consolidations : ${parts}`); // > 6 parties : groupes intermédiaires puis consolidation finale
+    const longest = Math.max(...sizes.slice(0, parts - 4));
+    assert(longest < 9000, `partie trop longue pour un petit modèle : ${longest} caractères`);
+    assert(/Budget validé/.test(rec.summary.executive), 'synthèse finale absente');
+    await context.close();
+  });
+
+  await t.scenario('Synthèse sur l’appareil : texte libre conservé si le JSON est invalide ; échec = transcription conservée puis réutilisée', async () => {
+    const { context, page } = await openApp(browser, base, { config: DEVICE_CFG });
+    await stubEngine(page, { text: 'Voici le résumé : le budget est validé.' });
+    const free = await importAudio(page);
+    assert(free.status === 'completed' && /le budget est validé/.test(free.summary.executive), `texte libre : ${free.status} ${JSON.stringify(free.summary)}`);
+    await context.close();
+    const second = await openApp(browser, base, { config: DEVICE_CFG });
+    await stubEngine(second.page, { fail: true });
+    const failed = await importAudio(second.page);
+    assert(failed.status === 'error' && /mémoire insuffisante/.test(failed.error_message) && /conservée/.test(failed.error_message) && failed.transcription.length === 1, `échec : ${failed.status} ${failed.error_message}`);
+    await stubEngine(second.page); // moteur réparé : la transcription (1 appel) n'est pas refaite
+    await second.page.evaluate(() => { window.__stt = 1; });
+    await second.page.click('#reprocessBtn');
+    await second.page.waitForFunction(() => state.activeRecording.status === 'completed', null, { timeout: 20000 });
+    assert(await second.page.evaluate(() => window.__stt) === 1, 'la transcription a été refaite');
+    await second.context.close();
+  });
+
+  await t.scenario('Moteur de synthèse : modèle absent ou non installé signalé ; case enregistrée dans les Paramètres', async () => {
+    const { context, page } = await openApp(browser, base, {});
+    const none = await page.evaluate(() => VoxLocalAI.generate([{ role: 'user', content: 'x' }]).then(() => '', e => e.message));
+    assert(/Aucun modèle de synthèse/.test(none), `sans modèle : ${none}`);
+    await page.evaluate((k) => { state.config.ondevice_llm_model = k; }, LLM_KEY);
+    const missing = await page.evaluate(() => VoxLocalAI.generate([{ role: 'user', content: 'x' }]).then(() => '', e => e.message));
+    assert(/n’est pas installé/.test(missing), `non installé : ${missing}`);
+    // Poids quantifiés pour les modèles de langage du catalogue (4 bits), pas pour la transcription
+    const dt = await page.evaluate(() => VoxLocalAI.CATALOG.map(m => `${m.kind}:${JSON.stringify(m.dtype || null)}`));
+    assert(dt.filter(x => x.startsWith('llm:')).every(x => /q4f16/.test(x)) && dt.filter(x => x.startsWith('stt:')).every(x => x.endsWith('null')), `dtype : ${dt}`);
+    await openSettings(page);
+    await page.selectOption('#odLlmSelect', LLM_KEY);
+    await page.check('#odLlmUse');
+    await page.click('#saveSettingsBtn');
+    await page.waitForSelector('#settingsModal', { state: 'hidden' });
+    assert(/^(1|true)$/i.test(String((await getConfig(page)).ondevice_llm_use)), 'case « rédiger avec ce modèle » non enregistrée');
     await context.close();
   });
 
