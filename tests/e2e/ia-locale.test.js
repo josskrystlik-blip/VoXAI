@@ -156,6 +156,35 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
     await context.close();
   });
 
+  await t.scenario('Licences et mesures : conditions à accepter avant téléchargement, résultat d’essai détaillé', async () => {
+    const { context, page } = await openApp(browser, base, {});
+    const outside = watchOutside(context, base);
+    await openSettings(page);
+    const gemma = row(page, 'Gemma 3');
+    assert(/conditions à accepter \(Gemma\)/.test(await gemma.textContent()), 'licence Gemma non signalée');
+    assert(/licence libre \(MIT\)/.test(await row(page, 'Whisper tiny').textContent()), 'licence Whisper non signalée');
+    assert(/licence libre \(Apache-2\.0\)/.test(await row(page, 'Qwen 2.5 0,5').textContent()), 'licence Qwen non signalée');
+    // Refus : aucune requête, aucun téléchargement
+    let message = '';
+    page.removeAllListeners('dialog'); page.once('dialog', (d) => { message = d.message(); d.dismiss(); });
+    await gemma.getByRole('button', { name: '⬇️' }).click();
+    await page.waitForTimeout(500);
+    assert(/ai\.google\.dev\/gemma\/terms/.test(message) && /Gemma/.test(message), `message de licence : ${message}`);
+    assert(!outside.some(u => /huggingface/.test(u)), `requête malgré le refus : ${outside}`);
+    assert(!/est installé/.test(await text(page, 'odProgress')), 'téléchargement lancé malgré le refus');
+    // Résultat d'essai d'un modèle de synthèse : toutes les mesures, deux langues d'interface
+    const out = await page.evaluate(() => VoxLocalAI.formatResult(
+      { id: 'x', kind: 'llm', label: 'Mon modèle' },
+      { device: 'webgpu', ms: 4200, load_ms: 1500, ttft_ms: 900, prefill_tps: 120.5, prompt_tokens: 40, speed: 14.2, unit: 'jetons/s', heap_mb: 310, output: 'Résumé.' }, 8));
+    for (const re of [/carte graphique \(WebGPU\)/, /Temps avant le premier mot : 0\.9 s/, /Préremplissage.*120\.5 jetons\/s \(40 jetons\)/, /Décodage \(écriture\) : 14\.2 jetons\/s/, /Mémoire JavaScript : 310 Mo/, /Mémoire de l’appareil.*≥ 8 Go/, /Résumé\./]) {
+      assert(re.test(out), `mesure absente ${re} :\n${out}`);
+    }
+    const stt = await page.evaluate(() => VoxLocalAI.formatResult({ id: 'w', kind: 'stt' }, { device: 'wasm', ms: 3000, speed: 2.5, unit: 'x temps réel', output: 'bonjour' }, 0));
+    assert(/Vitesse : 2\.5 x temps réel/.test(stt) && !/premier mot/.test(stt), `essai de transcription :\n${stt}`);
+    assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
+    await context.close();
+  });
+
   await browser.close();
   server.close();
   t.finish();
