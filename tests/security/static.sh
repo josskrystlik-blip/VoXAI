@@ -18,7 +18,7 @@ out="$(grep -nE 'setTimeout\s*\(\s*["'"'"'`]|setInterval\s*\(\s*["'"'"'`]' $APP)
 
 grep -q '<meta http-equiv="Content-Security-Policy"' index.html && ok "CSP déclarée dans la page" || ko "CSP absente de index.html"
 csp="$(grep -o 'Content-Security-Policy" content="[^"]*"' index.html)"
-grep -q "script-src 'self';" <<<"$csp" && ! grep -qE "unsafe-eval" <<<"$csp" && ok "CSP : script-src 'self', sans unsafe-eval" || ko "CSP trop permissive" "$csp"
+grep -q "script-src 'self' 'wasm-unsafe-eval';" <<<"$csp" && ! grep -qE "'unsafe-eval'" <<<"$csp" && ok "CSP : script-src 'self' + WebAssembly, sans unsafe-eval" || ko "CSP trop permissive" "$csp"
 
 out="$(grep -nE '<script(\s[^>]*)?>' index.html | grep -v ' src=')"
 [ -z "$out" ] && ok "Aucun script en ligne dans la page" || ko "Script en ligne (bloqué par la CSP)" "$out"

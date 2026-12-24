@@ -14,6 +14,8 @@
 !icons/**
 !theme-init.js
 !i18n.js
+!local-ai.js
+!ai-worker.js
 !lang/**
 !docker/20-voxai-security.sh
 !vendor/**

@@ -31,6 +31,7 @@ add diarization_url   "${VOXAI_DIARIZATION_URL:-}"
 add diarization_enabled "${VOXAI_DIARIZATION:-}"
 add language_hint     "${VOXAI_LANGUAGE:-}"
 add ui_language       "${VOXAI_UI_LANGUAGE:-}"
+add ondevice_host     "${VOXAI_MODELS_URL:-}"
 add confluence_url    "${VOXAI_CONFLUENCE_URL:-}"
 
 case "$(echo "${VOXAI_DISABLE_CLOUD:-false}" | tr 'A-Z' 'a-z')" in

@@ -19,7 +19,7 @@ elif [ "$DISABLE_CLOUD" = true ] && [ -n "${VOXAI_LLM_URL:-}" ]; then
   # Mode 100 % interne : le navigateur ne peut joindre que l'application et les serveurs
   # déclarés (LLM, Whisper, séparation des voix, Confluence). Même un réglage erroné ne peut pas atteindre Google.
   CONNECT="'self'"
-  for u in "${VOXAI_LLM_URL:-}" "${VOXAI_STT_URL:-}" "${VOXAI_DIARIZATION_URL:-}" "${VOXAI_CONFLUENCE_URL:-}"; do
+  for u in "${VOXAI_LLM_URL:-}" "${VOXAI_STT_URL:-}" "${VOXAI_DIARIZATION_URL:-}" "${VOXAI_CONFLUENCE_URL:-}" "${VOXAI_MODELS_URL:-}"; do
     o="$(origin_of "$u")"
     [ -n "$o" ] && case " $CONNECT " in *" $o "*) ;; *) CONNECT="$CONNECT $o" ;; esac
   done
@@ -32,7 +32,7 @@ if ! printf '%s' "$CONNECT" | grep -Eq "^[A-Za-z0-9 :/.*'_-]+$"; then
   echo "VoxAI : VOXAI_CSP_CONNECT_SRC contient des caractères non autorisés" >&2
   exit 1
 fi
-CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src $CONNECT; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+CSP="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src $CONNECT; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 cat > /etc/nginx/voxai/security.conf <<CONF
 add_header Content-Security-Policy "$CSP" always;
 add_header X-Frame-Options "DENY" always;
