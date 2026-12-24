@@ -464,6 +464,7 @@ function readAiForm() {
     ondevice_stt_model: document.getElementById('odSttSelect').value,
     ondevice_stt_use: !!(document.getElementById('odSttUse') && document.getElementById('odSttUse').checked && document.getElementById('odSttSelect').value),
     ondevice_llm_model: document.getElementById('odLlmSelect').value,
+    ondevice_llm_use: !!(document.getElementById('odLlmUse') && document.getElementById('odLlmUse').checked && document.getElementById('odLlmSelect').value),
     on_prem_stt_api_key: elements.onPremSttApiKey.value.trim(),
     diarization_enabled: elements.diarizationEnabled.checked,
     diarization_url: elements.diarizationUrl.value.trim(),
@@ -483,9 +484,12 @@ function dataFlows(cfg) {
   const hybrid = !policy && !gemini && cfg.local_stt_mode === 'cloud';
   const llm = cfg.local_llm_url || cfg.on_prem_llm_url;
   const device = /^(1|true|yes|oui)$/i.test(String(cfg.ondevice_stt_use)) && !!cfg.ondevice_stt_model;
+  const llmDevice = /^(1|true|yes|oui)$/i.test(String(cfg.ondevice_llm_use)) && !!cfg.ondevice_llm_model;
   const flows = [
     { label: 'Audio → transcription', dest: device ? 'Cet ordinateur (modèle sur l’appareil)' : gemini || hybrid ? 'Google (Gemini)' : `Whisper · ${hostOf(cfg.on_prem_stt_url)}`, cloud: !device && (gemini || hybrid) },
-    { label: 'Texte → synthèse et assistant', dest: gemini ? 'Google (Gemini)' : `LLM · ${hostOf(llm)}`, cloud: gemini },
+    ...(llmDevice
+      ? [{ label: 'Texte → synthèse', dest: 'Cet ordinateur (modèle sur l’appareil)', cloud: false }, { label: 'Texte → assistant', dest: gemini ? 'Google (Gemini)' : `LLM · ${hostOf(llm)}`, cloud: gemini }]
+      : [{ label: 'Texte → synthèse et assistant', dest: gemini ? 'Google (Gemini)' : `LLM · ${hostOf(llm)}`, cloud: gemini }]),
     ...((device || (!gemini && !hybrid)) && /^(1|true|yes|oui)$/i.test(String(cfg.diarization_enabled)) && cfg.diarization_url
       ? [{ label: 'Audio → séparation des voix', dest: `Service · ${hostOf(cfg.diarization_url)}`, cloud: false }] : []),
     { label: 'Transcription en direct', dest: policy || (!gemini && !hybrid) ? 'Désactivée' : 'Navigateur → Google / Microsoft (si activée)', cloud: !(policy || (!gemini && !hybrid)) },

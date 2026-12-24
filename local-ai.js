@@ -4,8 +4,8 @@
  * Les modèles sont exécutés par ai-worker.js (Transformers.js + ONNX Runtime Web, vendor/ai) et conservés
  * dans le cache « voxai-models » du navigateur. Un modèle importé depuis un dossier est rangé sous une
  * adresse « .invalid » qui ne se résout jamais : son chargement ne peut pas sortir sur le réseau.
- * Lot 2 : le modèle de transcription choisi peut transcrire les enregistrements (transcribeFile) ;
- * la synthèse sur l'appareil n'est pas encore branchée.
+ * Lot 2 : le modèle de transcription choisi transcrit les enregistrements (transcribeFile) et le modèle de
+ * langage choisi rédige la synthèse (generate).
  */
 (function () {
   'use strict';
@@ -24,6 +24,8 @@
     gemma: { open: false, name: 'Gemma', url: 'https://ai.google.dev/gemma/terms' },
     llama: { open: false, name: 'Llama 3.2', url: 'https://www.llama.com/llama3_2/license/' }
   };
+  // Modèles de langage : poids quantifiés en 4 bits (≈ 4 fois plus légers et plus rapides que la pleine précision)
+  const LLM_DTYPE = { webgpu: 'q4f16', wasm: 'q4' };
   // Catalogue indicatif (identifiants Hugging Face) : à valider par un essai sur votre ordinateur.
   const CATALOG = [
     { id: 'onnx-community/whisper-tiny', kind: 'stt', label: 'Whisper tiny — très léger', license: 'mit' },
@@ -33,8 +35,8 @@
     { id: 'onnx-community/Qwen2.5-0.5B-Instruct', kind: 'llm', label: 'Qwen 2.5 0,5 Md — très léger', license: 'apache' },
     { id: 'onnx-community/Qwen2.5-1.5B-Instruct', kind: 'llm', label: 'Qwen 2.5 1,5 Md — équilibré', license: 'apache' },
     { id: 'onnx-community/gemma-3-1b-it-ONNX', kind: 'llm', label: 'Gemma 3 1 Md — léger', license: 'gemma' },
-    { id: 'onnx-community/Llama-3.2-1B-Instruct', kind: 'llm', label: 'Llama 3.2 1 Md — léger', license: 'llama' }
-  ].map(m => ({ ...m, source: 'catalog' }));
+    { id: 'onnx-community/Llama-3.2-1B-Instruct-ONNX', kind: 'llm', label: 'Llama 3.2 1 Md — léger', license: 'llama' }
+  ].map(m => ({ ...m, ...(m.kind === 'llm' ? { dtype: LLM_DTYPE } : {}), source: 'catalog' }));
 
   const $ = (id) => document.getElementById(id);
   const t = (s, ...a) => (window.VoxI18n ? VoxI18n.t(s, ...a) : s.replace(/\{(\d+)\}/g, (_, n) => a[n]));
@@ -271,6 +273,33 @@
     return { segments, device: loaded.device, model: m.label || m.id };
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Synthèse par le modèle de langage choisi (analyse des réunions)
+  // ---------------------------------------------------------------------------
+  /** Modèle de synthèse choisi dans les Paramètres, avec son état d'installation. */
+  async function chosenLlm() {
+    const k = cfg().ondevice_llm_model;
+    const m = k && allModels().find(x => x.kind === 'llm' && key(x) === k);
+    if (!m) throw new Error('Aucun modèle de synthèse sur l’appareil n’est choisi (Paramètres → Modèles sur l’appareil).');
+    if (!(await installedSize(m))) throw new Error(`Le modèle « ${m.label || m.id} » n’est pas installé : téléchargez-le dans les Paramètres.`);
+    return m;
+  }
+
+  /**
+   * Génère une réponse à une conversation (messages { role, content }). onProgress({ phase: 'load'|'run', ratio?, tokens?, label }).
+   * Résultat : { text, tokens, device, model }.
+   */
+  async function generate(messages, { onProgress, maxTokens } = {}) {
+    const m = await chosenLlm();
+    const report = onProgress || (() => {});
+    const label = m.label || m.id;
+    const loaded = await call('load', request(m), progressTracker((p) => report({ phase: 'load', ratio: p.ratio, label })));
+    report({ phase: 'run', tokens: 0, label });
+    const res = await call('generate', { messages, max_new_tokens: maxTokens || 800 }, (p) => report({ phase: 'run', tokens: p.tokens, label }));
+    return { ...res, device: res.device || loaded.device, model: label };
+  }
+
   async function support() {
     // Présence de l'API seulement : demander une carte graphique à l'ouverture des Paramètres peut figer
     // le navigateur sur certains postes. Le moteur (ai-worker.js) choisit le calcul réel au chargement d'un modèle.
@@ -358,6 +387,7 @@
     }
     $('odList').replaceChildren(list);
     fillSelect($('odSttSelect'), 'stt', cfg().ondevice_stt_model || '', sizes);
+    if ($('odLlmUse')) $('odLlmUse').checked = /^(1|true|yes|oui)$/i.test(String(cfg().ondevice_llm_use)) && !!$('odLlmSelect').value;
     if ($('odSttUse')) $('odSttUse').checked = /^(1|true|yes|oui)$/i.test(String(cfg().ondevice_stt_use)) && !!$('odSttSelect').value;
     fillSelect($('odLlmSelect'), 'llm', cfg().ondevice_llm_model || '', sizes);
     const u = await usage();
@@ -473,5 +503,5 @@
   }
   document.addEventListener('DOMContentLoaded', setup);
 
-  window.VoxLocalAI = { CATALOG, LICENSES, formatResult, LOCAL_HOST, models: allModels, key, files, installedSize, remove, importFolder, download, test, decodeSample, decodeAudio, quietCut, transcribeFile, chosenStt, support, usage, renderSettings, cleanHost, cleanId };
+  window.VoxLocalAI = { CATALOG, LICENSES, formatResult, LOCAL_HOST, models: allModels, key, files, installedSize, remove, importFolder, download, test, decodeSample, decodeAudio, quietCut, transcribeFile, chosenStt, generate, chosenLlm, support, usage, renderSettings, cleanHost, cleanId };
 })();
