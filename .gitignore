@@ -16,3 +16,5 @@ venv/
 
 # Outils de build
 node_modules/
+
+!tests/e2e/fixtures/**/config.json

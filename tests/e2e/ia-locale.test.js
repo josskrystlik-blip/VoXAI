@@ -36,6 +36,9 @@ async function modelHost(context, log) {
 /** Bloque toute requête vers un autre hôte que l'application et le serveur de modèles simulé (aucun CDN). */
 function watchOutside(context, base) {
   const outside = [];
+  // Diagnostic (utile en CI) : requêtes en échec ou refusées
+  context.on('requestfailed', (req) => console.log(`      [réseau] échec ${req.url().slice(0, 140)} : ${req.failure() && req.failure().errorText}`));
+  context.on('response', (res) => { if (res.status() >= 400) console.log(`      [réseau] ${res.status()} ${res.url().slice(0, 140)}`); });
   context.on('request', (req) => {
     const u = req.url();
     if (u.startsWith(base) || u.startsWith(HOST) || u.startsWith('data:') || u.startsWith('blob:')) return;
