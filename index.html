@@ -159,7 +159,7 @@
 
       <!-- Version (à mettre à jour à chaque release : la release vérifie qu'elle correspond au tag) -->
       <div class="px-4 py-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500">
-        <span>VoxAI <span id="appVersion" class="font-mono">v1.17.0</span></span>
+        <span>VoxAI <span id="appVersion" class="font-mono">v1.17.1</span></span>
         <button type="button" id="installAppBtn" class="hidden font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition" title="Installer VoxAI comme une application (fonctionne hors ligne)">📲 Installer</button>
         <button type="button" id="versionsBtn" class="font-semibold text-indigo-400 hover:text-indigo-300 hover:underline transition" title="Historique des versions">Nouveautés</button>
       </div>
@@ -950,7 +950,16 @@
       </div>
       <div id="versionsList" class="overflow-y-auto p-6 space-y-5">
         <section class="version-entry">
-          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.17.0</span> — Modèles d’IA sur l’appareil (essai) <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.17.1</span> — Modèles d’IA sur l’appareil : mesures et licences <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <p class="text-[11px] text-slate-500 mb-1.5">24 décembre 2026</p>
+          <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
+            <li>Nouveau : « Tester » mesure aussi, pour un modèle de synthèse, le temps avant le premier mot, la vitesse de lecture de la consigne et la vitesse d’écriture en jetons par seconde.</li>
+            <li>Chaque modèle du catalogue indique sa licence. Gemma et Llama exigent d’en accepter les conditions : un lien et une confirmation explicite sont demandés avant le téléchargement.</li>
+            <li>Les modèles à conditions d’utilisation hébergés sur votre propre serveur de modèles (VOXAI_MODELS_URL) relèvent de la responsabilité de l’administrateur.</li>
+          </ul>
+        </section>
+        <section class="version-entry">
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.17.0</span> — Modèles d’IA sur l’appareil (essai)</h4>
           <p class="text-[11px] text-slate-500 mb-1.5">24 décembre 2026</p>
           <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
             <li>Nouveau : Paramètres › « Modèles sur l’appareil (hors ligne) ». Téléchargez de petits modèles de transcription et de synthèse, importez un dossier de modèle ou indiquez le serveur de modèles de votre entreprise.</li>

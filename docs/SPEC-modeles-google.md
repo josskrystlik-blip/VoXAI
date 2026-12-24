@@ -86,3 +86,19 @@ Le lot 1 (v1.17.0) permet de télécharger, tester et mesurer de petits modèles
 2. **Petit lot sans nouvelle architecture :** P0-1 à P0-3, puis P1-5 à P1-7.
 3. **Lot 2 (intégration dans l'analyse) :** après la décision du protocole.
 4. **P2 :** seulement si les mesures le justifient.
+
+## Annexe — Protocole de comparaison (P0-4)
+À faire sur votre machine, dans **Paramètres › Modèles sur l'appareil**, pour Gemma 3 1B, Qwen 2.5 0,5B et Qwen 2.5 1,5B :
+
+1. Télécharger le modèle (accepter les conditions Gemma si demandé), puis cliquer sur **🧪 Tester**.
+2. Noter : calcul utilisé (carte graphique ou processeur), temps de chargement, temps avant le premier mot, préremplissage (jetons/s), décodage (jetons/s), mémoire.
+3. Lire le texte produit : le résumé en une phrase est-il fidèle, en bon français ?
+4. Recommencer une seconde fois (modèle déjà en cache) pour distinguer chargement et calcul.
+
+| Modèle | Calcul | Chargement | 1er mot | Préremplissage | Décodage | Qualité (1-5) |
+|---|---|---|---|---|---|---|
+| Gemma 3 1B | | | | | | |
+| Qwen 2.5 0,5B | | | | | | |
+| Qwen 2.5 1,5B | | | | | | |
+
+Seuil proposé (§8) : ≥ 8 jetons/s en décodage et ≤ 5 s avant le premier mot.

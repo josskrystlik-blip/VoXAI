@@ -15,16 +15,24 @@
   const TASKS = { stt: 'automatic-speech-recognition', llm: 'text-generation' };
   const SAMPLE_PROMPT = 'Résume en une phrase : « La réunion a validé le budget de 120 k€ et le lancement du projet en janvier ; Bob enverra le devis avant vendredi. »';
 
+  // Licences : « open » = téléchargement direct sans conditions à accepter ; sinon l'utilisateur doit accepter les
+  // conditions du fabricant avant de télécharger (Gemma, Llama). Catalogue indicatif : à vérifier à la source.
+  const LICENSES = {
+    mit: { open: true, name: 'MIT' },
+    apache: { open: true, name: 'Apache-2.0' },
+    gemma: { open: false, name: 'Gemma', url: 'https://ai.google.dev/gemma/terms' },
+    llama: { open: false, name: 'Llama 3.2', url: 'https://www.llama.com/llama3_2/license/' }
+  };
   // Catalogue indicatif (identifiants Hugging Face) : à valider par un essai sur votre ordinateur.
   const CATALOG = [
-    { id: 'onnx-community/whisper-tiny', kind: 'stt', label: 'Whisper tiny — très léger' },
-    { id: 'onnx-community/whisper-base', kind: 'stt', label: 'Whisper base — léger' },
-    { id: 'onnx-community/whisper-small', kind: 'stt', label: 'Whisper small — équilibré' },
-    { id: 'onnx-community/whisper-large-v3-turbo', kind: 'stt', label: 'Whisper large v3 turbo — précis, lourd' },
-    { id: 'onnx-community/Qwen2.5-0.5B-Instruct', kind: 'llm', label: 'Qwen 2.5 0,5 Md — très léger' },
-    { id: 'onnx-community/Qwen2.5-1.5B-Instruct', kind: 'llm', label: 'Qwen 2.5 1,5 Md — équilibré' },
-    { id: 'onnx-community/gemma-3-1b-it-ONNX', kind: 'llm', label: 'Gemma 3 1 Md — léger' },
-    { id: 'onnx-community/Llama-3.2-1B-Instruct', kind: 'llm', label: 'Llama 3.2 1 Md — léger' }
+    { id: 'onnx-community/whisper-tiny', kind: 'stt', label: 'Whisper tiny — très léger', license: 'mit' },
+    { id: 'onnx-community/whisper-base', kind: 'stt', label: 'Whisper base — léger', license: 'mit' },
+    { id: 'onnx-community/whisper-small', kind: 'stt', label: 'Whisper small — équilibré', license: 'mit' },
+    { id: 'onnx-community/whisper-large-v3-turbo', kind: 'stt', label: 'Whisper large v3 turbo — précis, lourd', license: 'mit' },
+    { id: 'onnx-community/Qwen2.5-0.5B-Instruct', kind: 'llm', label: 'Qwen 2.5 0,5 Md — très léger', license: 'apache' },
+    { id: 'onnx-community/Qwen2.5-1.5B-Instruct', kind: 'llm', label: 'Qwen 2.5 1,5 Md — équilibré', license: 'apache' },
+    { id: 'onnx-community/gemma-3-1b-it-ONNX', kind: 'llm', label: 'Gemma 3 1 Md — léger', license: 'gemma' },
+    { id: 'onnx-community/Llama-3.2-1B-Instruct', kind: 'llm', label: 'Llama 3.2 1 Md — léger', license: 'llama' }
   ].map(m => ({ ...m, source: 'catalog' }));
 
   const $ = (id) => document.getElementById(id);
@@ -272,6 +280,8 @@
       const meta = document.createElement('div');
       meta.className = 'text-[10px] text-slate-500 font-mono break-all';
       meta.textContent = `${m.kind === 'stt' ? t('Transcription') : t('Synthèse')} · ${m.id}${m.host ? ` · ${m.host}` : ''} · ${bytes ? t('installé ({0})', size(bytes)) : t('non installé')}`;
+      const lic = LICENSES[m.license];
+      if (lic) meta.textContent += ` · ${lic.open ? t('licence libre ({0})', lic.name) : t('conditions à accepter ({0})', lic.name)}`;
       info.append(name, meta);
       li.appendChild(info);
       const isFile = m.source === 'file';
@@ -299,8 +309,32 @@
     });
   }
 
+  /** Modèle à conditions d'utilisation non encore téléchargé : exige une confirmation explicite, lien à l'appui. */
+  function confirmTerms(m, installedBytes) {
+    const lic = LICENSES[m.license];
+    if (!lic || lic.open || installedBytes) return true;
+    return window.confirm(t('« {0} » est publié sous la licence {1}, dont vous devez accepter les conditions avant de le télécharger :\n{2}\n\nAvez-vous lu et acceptez-vous ces conditions ?', m.label ? t(m.label) : m.id, lic.name, lic.url));
+  }
+
+  /** Texte du résultat d'un essai (séparé pour pouvoir le tester sans moteur). */
+  function formatResult(m, r, deviceMemoryGb) {
+    const fmt = (x, d = 1) => (x === null || x === undefined ? '' : String(Math.round(x * 10 ** d) / 10 ** d));
+    const lines = [
+      `${m.label ? (m.source === 'catalog' ? t(m.label) : m.label) : m.id}`,
+      `${t('Calcul')} : ${r.device === 'webgpu' ? t('carte graphique (WebGPU)') : t('processeur (WebAssembly)')}`,
+      `${t('Durée')} : ${(r.ms / 1000).toFixed(1)} s${r.load_ms ? ` (${t('chargement')} : ${(r.load_ms / 1000).toFixed(1)} s)` : ''}`
+    ];
+    if (r.ttft_ms != null) lines.push(`${t('Temps avant le premier mot')} : ${(r.ttft_ms / 1000).toFixed(1)} s`);
+    if (r.prefill_tps != null) lines.push(`${t('Préremplissage (lecture de la consigne)')} : ${fmt(r.prefill_tps)} ${t('jetons/s')}${r.prompt_tokens ? ` (${r.prompt_tokens} ${t('jetons')})` : ''}`);
+    if (r.speed != null) lines.push(`${t(r.ttft_ms != null ? 'Décodage (écriture)' : 'Vitesse')} : ${r.speed} ${t(r.unit)}`);
+    if (r.heap_mb != null) lines.push(`${t('Mémoire JavaScript')} : ${r.heap_mb} Mo`);
+    if (deviceMemoryGb) lines.push(`${t('Mémoire de l’appareil (indication du navigateur)')} : ≥ ${deviceMemoryGb} Go`);
+    return lines.join('\n') + '\n\n' + (r.output || t('(aucun texte produit)'));
+  }
+
   async function run(m, action) {
     if (busy) return;
+    if ((action === 'download' || action === 'test') && !confirmTerms(m, await installedSize(m))) return;
     busy = true;
     setStatus('odResult', '', false);
     try {
@@ -316,14 +350,7 @@
         }
         const r = await test(m, { audio, onChange: (p) => setStatus('odProgress', t('Chargement de {0} : {1} %', m.label || m.id, Math.round(p.ratio * 100))) });
         setStatus('odProgress', '', false);
-        setStatus('odResult', [
-          `${m.label || m.id}`,
-          `${t('Calcul')} : ${r.device === 'webgpu' ? t('carte graphique (WebGPU)') : t('processeur (WebAssembly)')}`,
-          `${t('Durée')} : ${(r.ms / 1000).toFixed(1)} s${r.load_ms ? ` (${t('chargement')} : ${(r.load_ms / 1000).toFixed(1)} s)` : ''}`,
-          r.speed != null ? `${t('Vitesse')} : ${r.speed} ${r.unit}` : '',
-          r.heap_mb != null ? `${t('Mémoire JavaScript')} : ${r.heap_mb} Mo` : '',
-          '', r.output || t('(aucun texte produit)')
-        ].filter((x, i) => x || i === 5).join('\n'));
+        setStatus('odResult', formatResult(m, r, navigator.deviceMemory));
       } else if (action === 'delete') {
         await remove(m);
       } else if (action === 'forget') {
@@ -380,5 +407,5 @@
   }
   document.addEventListener('DOMContentLoaded', setup);
 
-  window.VoxLocalAI = { CATALOG, LOCAL_HOST, models: allModels, key, files, installedSize, remove, importFolder, download, test, decodeSample, support, usage, renderSettings, cleanHost, cleanId };
+  window.VoxLocalAI = { CATALOG, LICENSES, formatResult, LOCAL_HOST, models: allModels, key, files, installedSize, remove, importFolder, download, test, decodeSample, support, usage, renderSettings, cleanHost, cleanId };
 })();

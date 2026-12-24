@@ -8,7 +8,7 @@
  * Messages reçus  : { id, cmd, ... }   cmd = probe | load | run | dispose
  * Messages émis   : { id, ok: true, result } | { id, ok: false, error } | { id, progress }
  */
-import { env, pipeline } from './vendor/ai/transformers.min.js';
+import { env, pipeline, TextStreamer } from './vendor/ai/transformers.min.js';
 
 const DEFAULT_HOST = 'https://huggingface.co/';
 const engine = new URL('./vendor/ai/', import.meta.url).href;
@@ -73,12 +73,33 @@ async function run(msg) {
     const sec = (performance.now() - t0) / 1000;
     metrics = { audio_seconds: Math.round(seconds * 10) / 10, speed: sec > 0 ? Math.round(seconds / sec * 100) / 100 : null, unit: 'x temps réel' };
   } else if (task === 'text-generation') {
-    const res = await pipe([{ role: 'user', content: msg.prompt }], { max_new_tokens: msg.max_new_tokens || 64, do_sample: false });
+    const messages = [{ role: 'user', content: msg.prompt }];
+    // Mesures au jeton près : temps avant le premier jeton, vitesse de préremplissage (consigne) et de décodage.
+    let promptTokens = null;
+    try {
+      const enc = pipe.tokenizer.apply_chat_template(messages, { add_generation_prompt: true, return_dict: true });
+      promptTokens = enc && enc.input_ids && enc.input_ids.dims ? enc.input_ids.dims[enc.input_ids.dims.length - 1] : null;
+    } catch { promptTokens = null; }
+    let count = 0, tFirst = null, tLast = null;
+    const streamer = new TextStreamer(pipe.tokenizer, {
+      skip_prompt: true,
+      callback_function: () => {},
+      token_callback_function: () => { const now = performance.now(); if (tFirst === null) tFirst = now; tLast = now; count += 1; }
+    });
+    const res = await pipe(messages, { max_new_tokens: msg.max_new_tokens || 64, do_sample: false, streamer });
     const generated = res && res[0] && res[0].generated_text;
     output = (Array.isArray(generated) ? (generated[generated.length - 1] || {}).content : String(generated || '')) || '';
-    const sec = (performance.now() - t0) / 1000;
-    const tokens = Math.max(1, Math.round(output.length / 4)); // estimation : environ 4 caractères par jeton
-    metrics = { tokens, speed: sec > 0 ? Math.round(tokens / sec * 10) / 10 : null, unit: 'jetons/s (estimation)' };
+    const round = (x, n = 10) => Math.round(x * n) / n;
+    const ttft = tFirst !== null ? tFirst - t0 : null;
+    const decode = count > 1 && tLast > tFirst ? (count - 1) / ((tLast - tFirst) / 1000) : null;
+    const prefill = promptTokens && ttft ? promptTokens / (ttft / 1000) : null;
+    if (count > 0) {
+      metrics = { tokens: count, speed: decode !== null ? round(decode) : null, unit: 'jetons/s', ttft_ms: ttft !== null ? Math.round(ttft) : null, prefill_tps: prefill !== null ? round(prefill) : null, prompt_tokens: promptTokens };
+    } else {
+      const sec = (performance.now() - t0) / 1000;
+      const tokens = Math.max(1, Math.round(output.length / 4)); // repli : environ 4 caractères par jeton
+      metrics = { tokens, speed: sec > 0 ? round(tokens / sec) : null, unit: 'jetons/s (estimation)' };
+    }
   } else {
     const res = await pipe(String(msg.prompt || ''), { pooling: 'mean', normalize: false });
     output = `vecteur de ${res && res.dims ? res.dims.join('×') : '?'}`;
