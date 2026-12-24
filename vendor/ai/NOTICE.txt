@@ -1,0 +1,4 @@
+Moteur d'IA du navigateur (hors CDN), copié par « npm run build:ai ».
+
+- @huggingface/transformers 4.3.2 : licence Apache-2.0 (voir LICENSE-transformers.txt)
+- onnxruntime-web 1.31.0-dev.20260914-8d85527a0 : licence MIT, Copyright (c) Microsoft Corporation

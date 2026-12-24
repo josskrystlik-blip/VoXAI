@@ -37,7 +37,11 @@
     diarization_enabled: false, // séparation des voix par un service sur site (facultatif)
     diarization_url: '',
     ui_language: '', // langue de l'interface : vide = celle du navigateur
-    org_name: '' // organisation de l'utilisateur : point de vue des synthèses
+    org_name: '', // organisation de l'utilisateur : point de vue des synthèses
+    ondevice_stt_model: '', // modèle de transcription sur l'appareil (réf. « type:identifiant@hôte »)
+    ondevice_llm_model: '', // modèle de synthèse sur l'appareil
+    ondevice_host: '', // serveur de modèles de l'entreprise (vide : Hugging Face)
+    ondevice_models: [] // modèles ajoutés par l'utilisateur
   };
 
   // ============================================================================

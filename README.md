@@ -154,6 +154,7 @@ L'interface ne charge **aucune ressource externe** : styles et polices sont serv
 | `VOXAI_DIARIZATION_URL` / `VOXAI_DIARIZATION` | Service de séparation des voix (facultatif) et activation par défaut | `https://voix.entreprise.fr` / `true` |
 | `VOXAI_LANGUAGE` | Langue des enregistrements | `fr` |
 | `VOXAI_UI_LANGUAGE` | Langue de l'interface : `fr`, `en` ; vide = automatique (langue du navigateur) | *(vide)* |
+| `VOXAI_MODELS_URL` | Serveur de modèles d'IA sur l'appareil de l'entreprise (au lieu de Hugging Face) ; son adresse est ajoutée aux serveurs joignables en mode 100 % interne | *(vide)* |
 | `VOXAI_CONFLUENCE_URL` | URL Confluence pré-remplie (sinon `CONFLUENCE_URL` active le proxy) | |
 | `VOXAI_CSP_CONNECT_SRC` | Serveurs joignables par le navigateur (remplace la restriction automatique du mode 100 % interne) | `'self' https://ia.entreprise.fr` |
 
@@ -226,6 +227,10 @@ La liste des enregistrements se filtre par série ; un enregistrement se rattach
 - Bouton **💬 Assistant** dans l'en-tête, disponible partout : l'assistant connaît **toutes vos réunions** (titres, dates, synthèses, actions) et la transcription complète de celle qui est ouverte. Questions transversales (« quelles actions sont encore à faire ? »), e-mails, comparaisons entre réunions.
 - **Corriger une synthèse** depuis l'assistant global ou l'onglet « Assistant IA » d'un enregistrement : décrivez l'erreur, l'IA propose une synthèse corrigée et VoxAI affiche **la liste exacte des changements**. Rien n'est modifié sans **Appliquer** ; **Annuler** rétablit la version précédente (10 versions conservées). Les actions cochées et les liens vers la transcription sont préservés.
 
+## 🧠 Modèles d'IA sur l'appareil (essai, hors ligne)
+
+**Paramètres → Modèles sur l'appareil** permet de télécharger de petits modèles de transcription (Whisper) et de synthèse (Qwen, Gemma, Llama) qui s'exécutent dans le navigateur (WebGPU, sinon processeur), sans serveur. Trois sources : le catalogue (Hugging Face), **Importer un dossier** (fonctionne sans réseau) ou **l'adresse de votre serveur de modèles** (`VOXAI_MODELS_URL` en Docker, organisation `<adresse>/<identifiant>/resolve/main/<fichier>`). Le bouton **Tester** mesure la vitesse réelle sur votre poste. Les modèles restent dans le stockage du navigateur (jamais dans les sauvegardes `.voxai`) ; le moteur est fourni dans `vendor/ai/`, sans CDN. **Lot 1 : ces modèles ne servent pas encore à analyser les réunions** ; le catalogue est indicatif, à valider avec « Tester ».
+
 ## 🎨 Apparence, recherche et sauvegarde
 
 - **Thème clair / sombre** : bouton dans l'en-tête, qui alterne entre **Auto** (suit le réglage clair ou sombre du système), **Clair** et **Sombre**. Le choix est mémorisé dans le navigateur.
@@ -276,6 +281,7 @@ Tests de bout en bout (`tests/e2e/`, lancés par la CI à chaque modification) :
 | `sur-site` | Assistant de démarrage, réglages de l'administrateur (« sans cloud »), paramètres (détection des modèles, test, enregistrement), mode Hybride, serveurs en panne |
 | `diarisation` | Séparation des voix sur site : champ `speaker` de Whisper, service de séparation (fusion par horodatage, indication du nombre de voix), service en panne ou désactivé, plusieurs pistes, bouton de test |
 | `langue` | Interface en anglais : langue automatique (navigateur), sélecteur des Paramètres (bascule immédiate, persistance), langue imposée par l'administrateur, langue de l'IA = celle de la réunion, intégrité de `lang/en.js` |
+| `ia-locale` | Modèles d'IA sur l'appareil (lot 1) : le vrai moteur (WebAssembly) démarre sous la CSP sans CDN, téléchargement d'un modèle minuscule depuis un serveur de modèles simulé, essai chronométré, réutilisation sans réseau, suppression, import d'un dossier sans aucune requête, ajout et choix des modèles |
 | `contexte` | Contexte de la réunion (participants, organisations, absents) saisi avant l'enregistrement, modifiable dans la fiche et appliqué à la relance ; « Mon organisation » : point de vue de la synthèse (pas de la transcription) ; aucune consigne ajoutée sans contexte |
 | `series` | Séries (saisie, rattachement, filtre, modification, suppression), suivi des actions d'une réunion à l'autre, brief, échéances, e-mail aux participants |
 | `assistant` | Assistant d'un enregistrement et assistant global, e-mails rédigés par l'IA, corrections de synthèse (appliquer, annuler, ignorer), transcription en direct |
@@ -295,7 +301,8 @@ VoXAI/
 ├── onboarding.js # Assistant de démarrage (IA, Confluence, première série, bilan de confidentialité)
 ├── mp3.js       # Enregistrement et conversion en MP3 (avec pcm-worklet.js et mp3-worker.js)
 ├── style.css    # Styles et animations
-├── vendor/      # Styles Tailwind et polices générés (npm run build) : aucun CDN
+├── local-ai.js  # Modèles d'IA sur l'appareil : catalogue, stockage, essai (avec ai-worker.js)
+├── vendor/      # Styles Tailwind, polices et moteur d'IA (vendor/ai) générés (npm run build) : aucun CDN
 ├── start.sh     # Serveur statique pour un usage local
 ├── Dockerfile   # Image Docker (nginx) + docker/ (config, proxy Confluence)
 ├── docker-compose.yml

@@ -143,6 +143,7 @@ Même sans politique imposée, VoxAI est **100 % sur site par défaut** dès que
 | `VOXAI_DIARIZATION` | `true` : séparation des voix activée par défaut pour les utilisateurs (nécessite `VOXAI_DIARIZATION_URL`) | `true` |
 | `VOXAI_LANGUAGE` | Langue des réunions | `fr` |
 | `VOXAI_UI_LANGUAGE` | Langue de l'interface (`fr`, `en`) ; vide = langue du navigateur. Les textes générés par l'IA suivent la langue parlée dans la réunion. | *(vide)* |
+| `VOXAI_MODELS_URL` | Serveur de modèles d'IA sur l'appareil (Paramètres › Modèles sur l'appareil). Il doit servir les fichiers sous `<adresse>/<identifiant>/resolve/main/<fichier>` (même organisation que Hugging Face). En mode 100 % interne, son origine est ajoutée aux serveurs autorisés. | *(vide : Hugging Face)* |
 | `VOXAI_CONFLUENCE_URL` | URL Confluence préremplie, appelée directement par le navigateur (CORS requis) | `https://confluence.entreprise.fr` |
 | `CONFLUENCE_URL` | Active le **relais** `/confluence/` vers cette instance (pas de CORS, voir §6.3) | `https://confluence.entreprise.fr` |
 | `VOXAI_CSP_CONNECT_SRC` | Serveurs joignables par le navigateur ; remplace le calcul automatique | `'self' https://ia.entreprise.fr` |
@@ -274,7 +275,7 @@ docker compose pull && docker compose up -d
 ## 9. Sécurité
 
 - Aucune donnée ni aucun journal d'accès côté serveur (`access_log off`), version de nginx masquée, fichiers cachés jamais servis, pas de liste de répertoires.
-- En-têtes : CSP stricte (`script-src 'self'`, sans `eval` ni script en ligne), `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` (micro et capture du son d'une visio autorisés pour la seule application ; caméra, position, paiement et USB refusés), `Cross-Origin-Opener-Policy`.
+- En-têtes : CSP stricte (`script-src 'self' 'wasm-unsafe-eval'` : WebAssembly pour les modèles sur l'appareil, mais ni `eval` ni script en ligne), `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` (micro et capture du son d'une visio autorisés pour la seule application ; caméra, position, paiement et USB refusés), `Cross-Origin-Opener-Policy`.
 - Image reconstruite à chaque version avec les correctifs Alpine (`apk upgrade`) et analysée par Trivy en CI (bloquant sur les vulnérabilités critiques corrigeables). La suite `tests/security/docker.sh` vérifie ces protections, dont la restriction réseau du mode 100 % interne.
 - Points à traiter de votre côté : HTTPS et authentification sur le reverse proxy (§6.1), clés partagées (§5.3), filtrage réseau des postes si vous souhaitez une seconde barrière en plus de la CSP.
 

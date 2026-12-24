@@ -53,7 +53,7 @@ fi
 # --- En-têtes HTTP ----------------------------------------------------------
 run vx-sec-app "$PORT_APP" || { echo "Le conteneur ne démarre pas"; docker logs vx-sec-app; exit 1; }
 H="$(curl -sI "http://127.0.0.1:$PORT_APP/")"
-check "CSP : scripts limités à l'application"      'grep -qi "^content-security-policy:.*script-src '"'"'self'"'"';" <<<"$H"'
+check "CSP : scripts limités à l'application"      'grep -qi "^content-security-policy:.*script-src '"'"'self'"'"' '"'"'wasm-unsafe-eval'"'"';" <<<"$H"'
 check "CSP : intégration en iframe interdite"      'grep -qi "^content-security-policy:.*frame-ancestors '"'"'none'"'"'" <<<"$H"'
 check "X-Frame-Options: DENY"                      'grep -qi "^x-frame-options: DENY" <<<"$H"'
 check "X-Content-Type-Options: nosniff"            'grep -qi "^x-content-type-options: nosniff" <<<"$H"'

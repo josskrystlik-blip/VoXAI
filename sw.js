@@ -5,19 +5,23 @@
  *   La version doit correspondre à celle affichée dans l'application (contrôle en CI).
  * - Réglages de l'administrateur (voxai-defaults.json, confluence-proxy.json) : réseau d'abord,
  *   copie en cache sinon, pour que la politique « sans cloud » s'applique aussi hors ligne.
+ * - vendor/ai/ (moteur d'IA sur l'appareil) : conservé après la première utilisation, hors cache versionné.
  * - Aucune autre requête n'est interceptée : appels à l'IA, à Confluence (y compris le relais
  *   /confluence/) et données (IndexedDB) ne passent jamais par ce cache.
  */
-const VERSION = 'v1.16.1';
+const VERSION = 'v1.17.0';
 const CACHE = `voxai-${VERSION}`;
 const APP_FILES = [
-  './', 'index.html', 'theme-init.js', 'i18n.js', 'lang/en.js', 'db.js', 'app.js', 'series.js', 'live.js', 'confluence.js', 'onboarding.js',
+  './', 'index.html', 'theme-init.js', 'i18n.js', 'lang/en.js', 'db.js', 'app.js', 'local-ai.js', 'ai-worker.js', 'series.js', 'live.js', 'confluence.js', 'onboarding.js',
   'style.css', 'vendor/tailwind.css', 'vendor/fonts.css',
   'vendor/fonts/plus-jakarta-sans-latin-wght-normal.woff2', 'vendor/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2',
   'vendor/fonts/jetbrains-mono-latin-wght-normal.woff2', 'vendor/fonts/jetbrains-mono-latin-ext-wght-normal.woff2',
   'mp3.js', 'mp3-worker.js', 'pcm-worklet.js', 'vendor/lame/lamejs.iife.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'
 ];
+// Moteur d'IA sur l'appareil (≈ 29 Mo) : téléchargé à la première utilisation puis conservé, hors du cache
+// versionné pour ne pas être retéléchargé à chaque mise à jour de l'application.
+const ENGINE_CACHE = 'ai-engine-4.3.2';
 const NETWORK_FIRST = ['voxai-defaults.json', 'confluence-proxy.json'];
 
 self.addEventListener('install', (event) => {
@@ -47,6 +51,14 @@ self.addEventListener('fetch', (event) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req).then(hit => hit || new Response('{}', { headers: { 'Content-Type': 'application/json' } }))));
+    return;
+  }
+
+  if (path.startsWith('vendor/ai/')) {
+    event.respondWith(caches.open(ENGINE_CACHE).then(cache => cache.match(req).then(hit => hit || fetch(req).then(res => {
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    }))));
     return;
   }
 

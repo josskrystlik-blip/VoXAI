@@ -300,6 +300,7 @@ function openSettingsModal() {
   elements.onPremSttUrl.value = state.config.on_prem_stt_url || 'http://localhost:8000/v1';
   elements.onPremSttModel.value = state.config.on_prem_stt_model || 'whisper-1';
   elements.orgNameInput.value = state.config.org_name || '';
+  if (window.VoxLocalAI) VoxLocalAI.renderSettings();
   const langSelect = document.getElementById('uiLanguageSelect');
   langSelect.innerHTML = [['', 'Automatique (langue du navigateur)'], ...VoxI18n.available().map(l => [l.code, l.name])]
     .map(([code, name]) => `<option value="${code}">${escapeHtml(name)}</option>`).join('');
@@ -450,6 +451,8 @@ function readAiForm() {
     on_prem_stt_model: elements.onPremSttModel.value.trim() || 'whisper-1',
     org_name: elements.orgNameInput.value.trim().slice(0, 100),
     ui_language: document.getElementById('uiLanguageSelect').value,
+    ondevice_stt_model: document.getElementById('odSttSelect').value,
+    ondevice_llm_model: document.getElementById('odLlmSelect').value,
     on_prem_stt_api_key: elements.onPremSttApiKey.value.trim(),
     diarization_enabled: elements.diarizationEnabled.checked,
     diarization_url: elements.diarizationUrl.value.trim(),

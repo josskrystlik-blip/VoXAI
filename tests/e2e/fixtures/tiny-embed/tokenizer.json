@@ -1,0 +1,29 @@
+{
+  "added_tokens": [],
+  "decoder": null,
+  "model": {
+    "type": "WordLevel",
+    "unk_token": "[UNK]",
+    "vocab": {
+      "[CLS]": 6,
+      "[MASK]": 8,
+      "[PAD]": 0,
+      "[SEP]": 7,
+      "[UNK]": 1,
+      "bonjour": 2,
+      "monde": 3,
+      "ok": 5,
+      "réunion": 4
+    }
+  },
+  "normalizer": null,
+  "padding": null,
+  "piece_normalizer": null,
+  "post_processor": null,
+  "pre_tokenizer": {
+    "type": "Whitespace"
+  },
+  "role_to_token": null,
+  "truncation": null,
+  "version": "2.0"
+}

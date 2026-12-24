@@ -17,7 +17,7 @@ La menace principale est donc l'**exécution de code dans la page (XSS)** : elle
 | :--- | :--- |
 | Échappement systématique | Toute donnée insérée dans la page passe par `escapeHtml` (qui accepte aussi les valeurs non textuelles sans planter). |
 | Validation à l'entrée | Réponses de l'IA, sauvegardes importées et corrections de synthèse sont ramenées aux types et formats attendus (horodatages, numéros de piste, identifiants, rôles de discussion, types MIME, références). |
-| CSP | `script-src 'self'` : aucun script en ligne, aucun `eval`, aucun script externe. `object-src 'none'`, `base-uri 'none'`. Déclarée dans la page (GitHub Pages) et en en-tête (Docker). |
+| CSP | `script-src 'self' 'wasm-unsafe-eval'` : aucun script en ligne, aucun `eval`, aucun script externe ; `'wasm-unsafe-eval'` autorise seulement la compilation WebAssembly du moteur d'IA sur l'appareil (pas de JavaScript dynamique). `object-src 'none'`, `base-uri 'none'`. Déclarée dans la page (GitHub Pages) et en en-tête (Docker). |
 | Anti-iframe | `frame-ancestors 'none'` et `X-Frame-Options: DENY` (Docker). |
 | Liens | Seuls les liens `http(s)` venant de Confluence sont proposés ; `rel="noopener"` sur les liens externes. |
 | Confluence | Contenu de page échappé (pas d'injection XML / macro) ; le proxy retire cookies, `Origin` et `Referer`, ne renvoie pas les cookies de Confluence et ne relaie que l'instance configurée. |

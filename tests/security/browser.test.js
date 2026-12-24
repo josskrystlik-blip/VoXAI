@@ -476,7 +476,7 @@ function maliciousBackup() {
     const { context, page } = await openApp(browser, base);
     const csp = await page.$eval('meta[http-equiv="Content-Security-Policy"]', m => m.content);
     const scriptSrc = (csp.split(';').map(d => d.trim()).find(d => d.startsWith('script-src')) || '');
-    assert(scriptSrc === "script-src 'self'", `script-src doit être limité à 'self' (reçu : ${scriptSrc})`);
+    assert(scriptSrc === "script-src 'self' 'wasm-unsafe-eval'", `script-src doit être limité à 'self' (+ WebAssembly seulement ; reçu : ${scriptSrc})`);
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<img src="x" onerror="window.__csp=1"><div id="t"></div>'));
     await page.evaluate(() => { const s = document.createElement('script'); s.textContent = 'window.__csp2=1'; document.body.appendChild(s); });
     await page.waitForTimeout(400);
@@ -484,7 +484,7 @@ function maliciousBackup() {
     assert(inline[0] === undefined && inline[1] === undefined, `script en ligne exécuté malgré la CSP (${inline})`);
     // eval() : Playwright exécute son code par le canal de débogage, qui ignore la CSP par conception ;
     // on vérifie donc la directive elle-même (ni 'unsafe-eval' ni 'unsafe-inline' pour les scripts).
-    assert(!/unsafe-eval/.test(csp), "la CSP ne doit pas autoriser 'unsafe-eval'");
+    assert(!/(^|[ ;])'unsafe-eval'/.test(csp), "la CSP ne doit pas autoriser 'unsafe-eval'");
     assert(/default-src 'self'/.test(csp) && /object-src 'none'/.test(csp) && /base-uri 'none'/.test(csp), 'directives de base manquantes');
     await context.close();
   });
