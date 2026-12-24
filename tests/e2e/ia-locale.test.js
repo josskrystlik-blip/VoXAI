@@ -13,11 +13,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const { startServer, createRunner, assert, launchBrowser, openApp, getConfig } = require('./lib');
+const { startServer, createRunner, assert, launchBrowser, openApp, getConfig, importAudio, gemini, llmServer, whisperServer } = require('./lib');
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'tiny-embed');
 const HOST = 'https://models.example.test/';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const STT_KEY = 'stt:onnx-community/whisper-base@https://huggingface.co/';
+const SEGMENTS = [{ start: 0, end: 4, text: 'Bonjour à tous, on valide le budget de cent vingt mille euros.' }, { start: 4.5, end: 9, text: 'Bob envoie le devis avant vendredi.' }];
 const TINY = { id: 'tiny-embed', kind: 'stt', task: 'feature-extraction', host: HOST, label: 'Mini modèle', source: 'url' };
 
 /** Serveur de modèles simulé : sert tests/e2e/fixtures/<modèle>/… selon l'adresse « /<modèle>/resolve/main/<fichier> ». */
@@ -145,13 +147,16 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
     // Choix pour chaque étape, enregistré avec les Paramètres
     const sttKey = await page.evaluate(() => VoxLocalAI.key(VoxLocalAI.models().find(m => /whisper-base/.test(m.id))));
     await page.selectOption('#odSttSelect', sttKey);
+    await page.check('#odSttUse');
     await page.click('#saveSettingsBtn');
     await page.waitForSelector('#settingsModal', { state: 'hidden' });
     assert((await getConfig(page)).ondevice_stt_model === sttKey, 'choix de transcription non enregistré');
+    assert(/^(1|true)$/i.test(String((await getConfig(page)).ondevice_stt_use)), 'case « transcrire avec ce modèle » non enregistrée');
     await page.reload();
     await page.waitForSelector('#openSettingsBtn');
     await openSettings(page);
     assert(await page.inputValue('#odSttSelect') === sttKey && /org\/mon-modele/.test(await text(page, 'odList')), 'réglages non conservés');
+    assert(await page.isChecked('#odSttUse'), 'case « transcrire avec ce modèle » non conservée');
     assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
     await context.close();
   });
@@ -182,6 +187,74 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
     const stt = await page.evaluate(() => VoxLocalAI.formatResult({ id: 'w', kind: 'stt' }, { device: 'wasm', ms: 3000, speed: 2.5, unit: 'x temps réel', output: 'bonjour' }, 0));
     assert(/Vitesse : 2\.5 x temps réel/.test(stt) && !/premier mot/.test(stt), `essai de transcription :\n${stt}`);
     assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
+    await context.close();
+  });
+
+  await t.scenario('Transcription sur l’appareil : l’audio ne part ni vers Whisper ni vers Gemini, la synthèse reste sur site', async () => {
+    const llm = llmServer(), whisper = whisperServer(), g = gemini();
+    const { context, page } = await openApp(browser, base, {
+      servers: { 'llm.corp.test': llm.handler, 'whisper.corp.test': whisper.handler }, gemini: g,
+      config: { provider: 'local', local_llm_url: 'https://llm.corp.test/v1', local_llm_model: 'gpt-oss-120b', on_prem_stt_url: 'https://whisper.corp.test/v1', ondevice_stt_model: STT_KEY, ondevice_stt_use: true }
+    });
+    await page.evaluate((segments) => { window.__calls = 0; VoxLocalAI.transcribeFile = async (file, opts) => { window.__calls++; opts.onProgress({ phase: 'run', ratio: 0.5, label: 'Whisper base' }); return { segments, device: 'wasm', model: 'Whisper base' }; }; }, SEGMENTS);
+    const rec = await importAudio(page);
+    assert(rec.status === 'completed', `statut : ${rec.status} ${rec.error_message || ''}`);
+    assert(await page.evaluate(() => window.__calls) === 1, 'le modèle de l’appareil n’a pas été appelé une fois');
+    assert(whisper.calls === 0 && g.analyses.length === 0 && g.syntheses.length === 0, `audio ou texte parti ailleurs (Whisper ${whisper.calls}, Gemini ${g.analyses.length + g.syntheses.length})`);
+    assert(rec.transcription.length === 1 && /budget de cent vingt mille/.test(rec.transcription[0].text) && /devis avant vendredi/.test(rec.transcription[0].text) && rec.transcription[0].timestamp === '00:00', `transcription : ${JSON.stringify(rec.transcription)}`);
+    const prompt = JSON.stringify(llm.calls.filter(c => c.body && c.body.response_format)[0].body);
+    assert(/budget de cent vingt mille/.test(prompt), 'la synthèse n’a pas reçu la transcription de l’appareil');
+    assert(rec.summary && /Synthèse produite sur site/.test(rec.summary.executive), 'synthèse sur site absente');
+    // Bilan de confidentialité
+    const flows = await page.evaluate(() => dataFlows(state.config).flows.find(f => /transcription$/.test(f.label)));
+    assert(/modèle sur l’appareil/.test(flows.dest) && !flows.cloud, `bilan : ${JSON.stringify(flows)}`);
+    assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
+    await context.close();
+  });
+
+  await t.scenario('Synthèse en échec : la transcription de l’appareil est conservée et réutilisée à la nouvelle tentative', async () => {
+    const g = gemini();
+    const { context, page } = await openApp(browser, base, { gemini: g, config: { provider: 'gemini', gemini_api_key: '', ondevice_stt_model: STT_KEY, ondevice_stt_use: true } });
+    await page.evaluate((segments) => { window.__calls = 0; VoxLocalAI.transcribeFile = async () => { window.__calls++; return { segments, device: 'wasm', model: 'Whisper base' }; }; }, SEGMENTS);
+    const failed = await importAudio(page);
+    assert(failed.status === 'error' && /Clé API Gemini manquante/.test(failed.error_message) && /conservée/.test(failed.error_message), `échec attendu : ${failed.status} ${failed.error_message}`);
+    assert(failed.transcription.length === 1, 'transcription non conservée');
+    // La clé est ajoutée, l'analyse relancée : aucune nouvelle transcription
+    await page.evaluate(() => fetch('/api/config', { method: 'POST', body: JSON.stringify({ gemini_api_key: 'cle-test' }) }));
+    await page.evaluate(() => closeSettingsModal()); // sans clé, l'application ouvre les Paramètres au démarrage
+    await page.click('#reprocessBtn');
+    await page.waitForFunction(() => state.activeRecording.status === 'completed', null, { timeout: 20000 });
+    assert(await page.evaluate(() => window.__calls) === 1, 'la transcription a été refaite');
+    assert(g.analyses.length === 0, 'l’audio est parti vers Gemini');
+    assert(g.syntheses.length === 1, `synthèse Gemini : ${g.syntheses.length}`);
+    assert(!(await page.evaluate(() => state.activeRecording.transcription_device)), 'marque de reprise non effacée');
+    await context.close();
+  });
+
+  await t.scenario('Moteur de transcription : fenêtres coupées au plus calme, modèle absent ou non installé signalé', async () => {
+    const { context, page } = await openApp(browser, base, {});
+    // Coupure : le silence (de 4,0 à 4,3 s) est préféré à la parole
+    const cut = await page.evaluate(() => {
+      const sr = 16000, d = new Float32Array(5 * sr).fill(0.5);
+      d.fill(0, 4.0 * sr, 4.3 * sr);
+      return VoxLocalAI.quietCut(d, 5 * sr) / sr;
+    });
+    assert(cut >= 4.0 && cut <= 4.3, `coupure à ${cut} s`);
+    // Audio stéréo 44,1 kHz d'une seconde : décodé en mono 16 kHz
+    const len = await page.evaluate(async () => {
+      const rate = 44100, n = rate, buf = new ArrayBuffer(44 + n * 4), v = new DataView(buf);
+      const w = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
+      v.setUint32(24, rate, true); v.setUint32(28, rate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 4, true);
+      return (await VoxLocalAI.decodeAudio(new Blob([buf], { type: 'audio/wav' }))).length;
+    });
+    assert(Math.abs(len - 16000) < 50, `audio décodé : ${len} échantillons`);
+    // Aucun modèle choisi, puis modèle choisi mais non installé
+    const none = await page.evaluate(() => VoxLocalAI.transcribeFile(new Blob([]), {}).then(() => '', e => e.message));
+    assert(/Aucun modèle de transcription/.test(none), `sans modèle : ${none}`);
+    await page.evaluate((k) => { state.config.ondevice_stt_model = k; }, STT_KEY);
+    const missing = await page.evaluate(() => VoxLocalAI.transcribeFile(new Blob([]), {}).then(() => '', e => e.message));
+    assert(/n’est pas installé/.test(missing), `non installé : ${missing}`);
     await context.close();
   });
 

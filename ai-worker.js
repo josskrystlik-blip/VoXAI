@@ -5,7 +5,7 @@
  * Transformers.js et ONNX Runtime Web, livrés dans vendor/ai (aucun CDN). Les fichiers d'un modèle
  * sont téléchargés une fois puis conservés dans le cache « voxai-models » du navigateur.
  *
- * Messages reçus  : { id, cmd, ... }   cmd = probe | load | run | dispose
+ * Messages reçus  : { id, cmd, ... }   cmd = probe | load | run | transcribe | dispose
  * Messages émis   : { id, ok: true, result } | { id, ok: false, error } | { id, progress }
  */
 import { env, pipeline, TextStreamer } from './vendor/ai/transformers.min.js';
@@ -108,6 +108,24 @@ async function run(msg) {
   return { output, device, ms: Math.round(performance.now() - t0), heap_mb: heap, ...metrics };
 }
 
+/** Transcription d'un extrait (mono 16 kHz) : passages { start, end, text } en secondes, depuis le début de l'extrait. */
+async function transcribe(msg) {
+  if (!loaded || loaded.task !== 'automatic-speech-recognition') throw new Error('Aucun modèle de transcription chargé');
+  const audio = msg.audio instanceof Float32Array ? msg.audio : new Float32Array(msg.audio);
+  const res = await loaded.pipe(audio, { chunk_length_s: 30, stride_length_s: 5, return_timestamps: true, ...(msg.language ? { language: msg.language, task: 'transcribe' } : {}) });
+  const total = audio.length / 16000;
+  const chunks = Array.isArray(res && res.chunks) ? res.chunks : [];
+  const segments = chunks.map((c, i) => {
+    const ts = Array.isArray(c.timestamp) ? c.timestamp : [];
+    const start = Number(ts[0]) || 0;
+    const next = chunks[i + 1] && Array.isArray(chunks[i + 1].timestamp) ? Number(chunks[i + 1].timestamp[0]) : null;
+    const end = Number(ts[1]) > start ? Number(ts[1]) : (next !== null && next > start ? next : total);
+    return { start, end, text: String(c.text || '').trim() };
+  }).filter(c => c.text);
+  if (!segments.length && res && String(res.text || '').trim()) segments.push({ start: 0, end: total, text: String(res.text).trim() });
+  return { segments, device: loaded.device };
+}
+
 self.onmessage = async (e) => {
   const msg = e.data || {};
   const reply = (extra) => self.postMessage({ id: msg.id, ...extra });
@@ -118,6 +136,7 @@ self.onmessage = async (e) => {
     }
     if (msg.cmd === 'load') return reply({ ok: true, result: await load(msg, (p) => reply({ progress: p })) });
     if (msg.cmd === 'run') return reply({ ok: true, result: await run(msg) });
+    if (msg.cmd === 'transcribe') return reply({ ok: true, result: await transcribe(msg) });
     if (msg.cmd === 'dispose') { await dispose(); return reply({ ok: true, result: {} }); }
     reply({ ok: false, error: `commande inconnue : ${msg.cmd}` });
   } catch (err) {

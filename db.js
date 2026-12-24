@@ -38,6 +38,7 @@
     diarization_url: '',
     ui_language: '', // langue de l'interface : vide = celle du navigateur
     org_name: '', // organisation de l'utilisateur : point de vue des synthèses
+    ondevice_stt_use: false, // transcrire les enregistrements avec ce modèle (l'audio ne quitte pas l'appareil)
     ondevice_stt_model: '', // modèle de transcription sur l'appareil (réf. « type:identifiant@hôte »)
     ondevice_llm_model: '', // modèle de synthèse sur l'appareil
     ondevice_host: '', // serveur de modèles de l'entreprise (vide : Hugging Face)
@@ -1005,10 +1006,31 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
   }
   const GENERIC_TRACK_RE = /^Orateur \(Piste \d+\)$/;
 
+  /** Transcription sur l'appareil demandée (réglage coché et modèle choisi) : l'audio ne quitte pas le navigateur. */
+  const sttOnDevice = (cfg) => truthy(cfg.ondevice_stt_use) && !!String(cfg.ondevice_stt_model || '').trim();
+
+  /** Transcription d'une piste par le modèle vocal de l'appareil : même forme que la réponse d'un serveur Whisper. */
+  async function deviceSegments(af, cfg, progress, i) {
+    if (!window.VoxLocalAI || !VoxLocalAI.transcribeFile) throw new Error('moteur d’IA sur l’appareil indisponible');
+    let last = -1;
+    const res = await VoxLocalAI.transcribeFile(af.blob, {
+      language: cfg.language_hint || undefined,
+      onProgress: (p) => {
+        const pct = Math.round((p.ratio || 0) * 100);
+        if (pct === last) return;
+        last = pct;
+        progress.start(`track${i}`, p.phase === 'load' ? `Chargement du modèle ${p.label} : ${pct} %` : `Transcription sur l'appareil (${p.label}) : ${pct} %`, { current: pct, total: 100 });
+      }
+    });
+    const segments = res.segments.filter(s => String(s.text || '').trim());
+    return { text: segments.map(s => s.text).join(' '), segments };
+  }
+
   async function transcribeTracks(audioFiles, cfg, ctx) {
     const progress = (ctx && ctx.progress) || NO_PROGRESS;
     const transcription = [];
-    if (cfg.provider === 'gemini' || cfg.local_stt_mode === 'cloud') {
+    const onDevice = sttOnDevice(cfg);
+    if (!onDevice && (cfg.provider === 'gemini' || cfg.local_stt_mode === 'cloud')) {
       if (!(cfg.gemini_api_key || '').trim()) {
         throw new Error("Pour utiliser la transcription rapide Cloud avec votre LLM local, la clé d'API Gemini doit être configurée dans les paramètres (ou choisissez le mode 'Whisper Local' 100% hors-ligne).");
       }
@@ -1031,7 +1053,7 @@ Réponds EXCLUSIVEMENT avec un JSON pur respectant cette structure exacte :
         const turnsJob = diarizationOn(cfg)
           ? diarizeTrack(audioFiles[i], cfg, ctx).catch(err => { console.warn('[Voix] séparation indisponible', err); note = 'séparation des voix indisponible'; return null; })
           : Promise.resolve(null);
-        const [data, turns] = await Promise.all([whisperSegments(audioFiles[i], sttUrl, cfg.on_prem_stt_model, sttApiKey(cfg, sttUrl)), turnsJob]);
+        const [data, turns] = await Promise.all([onDevice ? deviceSegments(audioFiles[i], cfg, progress, i) : whisperSegments(audioFiles[i], sttUrl, cfg.on_prem_stt_model, sttApiKey(cfg, sttUrl)), turnsJob]);
         const number = voiceNumberer();
         const segs = groupSegments(data, turns).map(({ voice, ...seg }) => ({
           file_index: i + 1, file_name: audioFiles[i].name,
@@ -1157,7 +1179,7 @@ ${schema}` + context + notesPriorityHint(ctx));
     const progress = (ctx && ctx.progress) || NO_PROGRESS;
     const mb = (b) => `${Math.max(0.1, Math.round((b && b.size || 0) / 1e5) / 10).toLocaleString('fr-FR')} Mo`;
     // Une seule piste avec Gemini : transcription et synthèse en une requête
-    if (cfg.provider === 'gemini' && audioFiles.length === 1 && !((Number(audioFiles[0].duration) || 0) > LONG_AUDIO_SECONDS)) {
+    if (cfg.provider === 'gemini' && !sttOnDevice(cfg) && audioFiles.length === 1 && !((Number(audioFiles[0].duration) || 0) > LONG_AUDIO_SECONDS)) {
       progress.plan([{ id: 'gemini', label: `Analyse par Gemini (transcription et synthèse) · audio de ${mb(audioFiles[0].blob)}` }, { id: 'save', label: 'Enregistrement du compte rendu' }]);
       progress.start('gemini');
       const result = await processWithGemini(audioFiles, cfg, ctx);
@@ -1168,15 +1190,18 @@ ${schema}` + context + notesPriorityHint(ctx));
     }
     // Plusieurs pistes, Hybride ou 100 % sur site : chaque piste est transcrite séparément, puis la
     // synthèse est faite sur la transcription complète (aucune piste ne peut être laissée de côté)
-    const viaGemini = cfg.provider === 'gemini' || cfg.local_stt_mode === 'cloud';
-    const stt = viaGemini ? 'Gemini' : `Whisper · ${hostOfUrl(cfg.on_prem_stt_url || 'http://localhost:8000/v1')}`;
+    const viaGemini = !sttOnDevice(cfg) && (cfg.provider === 'gemini' || cfg.local_stt_mode === 'cloud');
+    const stt = sttOnDevice(cfg) ? 'sur l’appareil' : viaGemini ? 'Gemini' : `Whisper · ${hostOfUrl(cfg.on_prem_stt_url || 'http://localhost:8000/v1')}`;
     const llmName = cfg.provider === 'gemini' ? 'Gemini' : `LLM ${localChatUrl(cfg).model} · ${hostOfUrl(localChatUrl(cfg).base)}`;
     progress.plan([
       ...audioFiles.map((af, i) => ({ id: `track${i}`, label: `Transcription ${audioFiles.length > 1 ? `piste ${i + 1}/${audioFiles.length} « ${af.name} » ` : ''}(${stt}) · ${mb(af.blob)}` })),
       { id: 'synth', label: `Synthèse de la transcription complète (${llmName})` },
       { id: 'save', label: 'Enregistrement du compte rendu' }
     ]);
-    const transcription = await transcribeTracks(audioFiles, cfg, ctx);
+    // Transcription sur l'appareil déjà faite lors d'une analyse précédente restée en échec à la synthèse : conservée (elle est longue à refaire)
+    const reused = ctx && Array.isArray(ctx.reuse_transcription) && ctx.reuse_transcription.length ? ctx.reuse_transcription : null;
+    if (reused) audioFiles.forEach((af, i) => { progress.start(`track${i}`); progress.done(`track${i}`, 'transcription conservée'); });
+    const transcription = reused || await transcribeTracks(audioFiles, cfg, ctx);
     const fallbackTitle = audioFiles.length ? stripName(audioFiles[0].name) : 'Session analysée';
     let parsed;
     try {
@@ -1184,6 +1209,8 @@ ${schema}` + context + notesPriorityHint(ctx));
       parsed = await summarizeTranscript(transcription, audioFiles, cfg, ctx);
       progress.done('synth');
     } catch (err) {
+      // La transcription sur l'appareil est longue : en cas d'échec de la synthèse, elle est conservée pour la prochaine tentative
+      if (sttOnDevice(cfg)) err.partialTranscription = transcription;
       if (cfg.provider === 'gemini' || /HTTP|accès refusé|Délai|fetch|network/i.test(err.message)) throw err;
       // LLM de l'entreprise : réponse non JSON → transcription conservée, synthèse minimale
       console.warn('[LLM local] Réponse non standard :', err);
@@ -1974,12 +2001,13 @@ ${EDIT_RULE}${CHAT_LANG}`;
         const series = rec.series_id ? await store.get('series', rec.series_id) : null;
         const openActions = series ? await openActionsBefore(rec) : [];
         const notesUsed = sanitizeNotes(rec.notes);
+        const reuse = sttOnDevice(cfg) && rec.transcription_device && rec.transcription_device.files === audioFiles.length && Array.isArray(rec.transcription) && rec.transcription.length ? rec.transcription : null;
         await store.put('recordings', { ...rec, status: 'processing', error_message: null });
         const progress = progressReporter(recId);
         const start = Date.now();
         try {
           // Contexte : série (participants, type, actions ouvertes) et date de la réunion (échéances)
-          const result = await processRecording(audioFiles, cfg, { ...(series || {}), open_actions: openActions, meeting_date: rec.created_at, capture: rec.capture, context: rec.context, notes: notesUsed, org_name: cfg.org_name, progress });
+          const result = await processRecording(audioFiles, cfg, { ...(series || {}), open_actions: openActions, meeting_date: rec.created_at, capture: rec.capture, context: rec.context, notes: notesUsed, org_name: cfg.org_name, reuse_transcription: reuse, progress });
           progress.start('save', 'Enregistrement du compte rendu');
           const fresh = await store.get('recordings', recId);
           if (fresh) {
@@ -1994,6 +2022,7 @@ ${EDIT_RULE}${CHAT_LANG}`;
                 action_followup: resolveFollowup(result.summary && result.summary.action_followup, openActions)
               }, null, transcription.length),
               status: 'completed',
+              transcription_device: undefined,
               ...(notesUsed.length ? { notes_result: buildNotesResult(result.notes, notesUsed, transcription) } : {})
             });
             if (!notesUsed.length && fresh.notes_result) { const now = await store.get('recordings', recId); delete now.notes_result; await store.put('recordings', now); }
@@ -2007,7 +2036,8 @@ ${EDIT_RULE}${CHAT_LANG}`;
           const fresh = await store.get('recordings', recId);
           // Serveur d'IA injoignable (réseau coupé, VPN absent…) : en attente plutôt qu'en erreur
           const offline = isNetworkError(err);
-          if (fresh) await store.put('recordings', { ...fresh, status: offline ? 'pending' : 'error', error_message: offline ? OFFLINE_MSG : err.message });
+          const kept = !offline && Array.isArray(err.partialTranscription) && err.partialTranscription.length ? applySeriesAliases(sanitizeTranscription(err.partialTranscription), series) : null;
+          if (fresh) await store.put('recordings', { ...fresh, status: offline ? 'pending' : 'error', error_message: offline ? OFFLINE_MSG : (kept ? `Transcription faite sur l’appareil et conservée, mais la synthèse a échoué : ${err.message}` : err.message), ...(kept ? { transcription: kept, transcription_device: { files: audioFiles.length } } : {}) });
           return json(offline ? 503 : 500, { success: false, offline, error: offline ? OFFLINE_MSG : err.message });
         }
       }
