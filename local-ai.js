@@ -4,7 +4,8 @@
  * Les modèles sont exécutés par ai-worker.js (Transformers.js + ONNX Runtime Web, vendor/ai) et conservés
  * dans le cache « voxai-models » du navigateur. Un modèle importé depuis un dossier est rangé sous une
  * adresse « .invalid » qui ne se résout jamais : son chargement ne peut pas sortir sur le réseau.
- * Lot 1 : gestion et essai des modèles ; ils ne servent pas encore à l'analyse des réunions.
+ * Lot 2 : le modèle de transcription choisi peut transcrire les enregistrements (transcribeFile) ;
+ * la synthèse sur l'appareil n'est pas encore branchée.
  */
 (function () {
   'use strict';
@@ -206,6 +207,70 @@
     return out;
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Transcription d'un enregistrement par le modèle vocal choisi (analyse des réunions)
+  // ---------------------------------------------------------------------------
+  const WINDOW_S = 300; // fenêtres de 5 minutes : mémoire et progression maîtrisées
+  const SR = 16000;
+
+  /** Fichier audio complet en mono 16 kHz (les canaux sont moyennés). */
+  async function decodeAudio(file) {
+    const ctx = new OfflineAudioContext(1, 1, SR);
+    const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+    if (buf.numberOfChannels === 1) return buf.getChannelData(0);
+    const out = new Float32Array(buf.length);
+    for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < out.length; i++) out[i] += d[i] / buf.numberOfChannels; }
+    return out;
+  }
+
+  /** Fin de fenêtre : le moment le plus calme dans les 10 dernières secondes, pour ne pas couper un mot. */
+  function quietCut(data, target) {
+    const frame = SR / 10, from = Math.max(0, target - 10 * SR);
+    let best = target, bestE = Infinity;
+    for (let s = from; s + frame <= target; s += frame) {
+      let e = 0;
+      for (let i = s; i < s + frame; i++) e += data[i] * data[i];
+      if (e < bestE) { bestE = e; best = s + Math.round(frame / 2); }
+    }
+    return best;
+  }
+
+  /** Modèle de transcription choisi dans les Paramètres, avec son état d'installation. */
+  async function chosenStt() {
+    const k = cfg().ondevice_stt_model;
+    const m = k && allModels().find(x => x.kind === 'stt' && key(x) === k);
+    if (!m) throw new Error('Aucun modèle de transcription sur l’appareil n’est choisi (Paramètres → Modèles sur l’appareil).');
+    if (!(await installedSize(m))) throw new Error(`Le modèle « ${m.label || m.id} » n’est pas installé : téléchargez-le dans les Paramètres.`);
+    return m;
+  }
+
+  /**
+   * Transcrit un fichier audio sur l'appareil. onProgress({ phase: 'load'|'run', ratio, label }).
+   * Résultat : { segments: [{ start, end, text }] } en secondes depuis le début du fichier, device.
+   */
+  async function transcribeFile(file, { onProgress, language } = {}) {
+    const m = await chosenStt();
+    const report = onProgress || (() => {});
+    const loaded = await call('load', request(m), progressTracker((p) => report({ phase: 'load', ratio: p.ratio, label: m.label || m.id })));
+    report({ phase: 'run', ratio: 0, label: m.label || m.id });
+    const data = await decodeAudio(file);
+    const segments = [];
+    let from = 0;
+    while (from < data.length) {
+      let to = Math.min(data.length, from + WINDOW_S * SR);
+      if (data.length - to > 20 * SR) to = quietCut(data, to); // sinon la fenêtre finit à la fin du fichier
+      else to = data.length;
+      const piece = data.slice(from, to);
+      const res = await call('transcribe', { audio: piece, language: language || cfg().language_hint || undefined }, null, [piece.buffer]);
+      const offset = from / SR;
+      for (const s of res.segments) segments.push({ start: offset + s.start, end: offset + s.end, text: s.text });
+      from = to;
+      report({ phase: 'run', ratio: from / data.length, label: m.label || m.id });
+    }
+    return { segments, device: loaded.device, model: m.label || m.id };
+  }
+
   async function support() {
     // Présence de l'API seulement : demander une carte graphique à l'ouverture des Paramètres peut figer
     // le navigateur sur certains postes. Le moteur (ai-worker.js) choisit le calcul réel au chargement d'un modèle.
@@ -293,6 +358,7 @@
     }
     $('odList').replaceChildren(list);
     fillSelect($('odSttSelect'), 'stt', cfg().ondevice_stt_model || '', sizes);
+    if ($('odSttUse')) $('odSttUse').checked = /^(1|true|yes|oui)$/i.test(String(cfg().ondevice_stt_use)) && !!$('odSttSelect').value;
     fillSelect($('odLlmSelect'), 'llm', cfg().ondevice_llm_model || '', sizes);
     const u = await usage();
     setStatus('odStorage', u.quota
@@ -407,5 +473,5 @@
   }
   document.addEventListener('DOMContentLoaded', setup);
 
-  window.VoxLocalAI = { CATALOG, LICENSES, formatResult, LOCAL_HOST, models: allModels, key, files, installedSize, remove, importFolder, download, test, decodeSample, support, usage, renderSettings, cleanHost, cleanId };
+  window.VoxLocalAI = { CATALOG, LICENSES, formatResult, LOCAL_HOST, models: allModels, key, files, installedSize, remove, importFolder, download, test, decodeSample, decodeAudio, quietCut, transcribeFile, chosenStt, support, usage, renderSettings, cleanHost, cleanId };
 })();
