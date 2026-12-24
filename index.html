@@ -159,7 +159,7 @@
 
       <!-- Version (à mettre à jour à chaque release : la release vérifie qu'elle correspond au tag) -->
       <div class="px-4 py-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500">
-        <span>VoxAI <span id="appVersion" class="font-mono">v1.17.1</span></span>
+        <span>VoxAI <span id="appVersion" class="font-mono">v1.18.0</span></span>
         <button type="button" id="installAppBtn" class="hidden font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition" title="Installer VoxAI comme une application (fonctionne hors ligne)">📲 Installer</button>
         <button type="button" id="versionsBtn" class="font-semibold text-indigo-400 hover:text-indigo-300 hover:underline transition" title="Historique des versions">Nouveautés</button>
       </div>
@@ -263,6 +263,20 @@
 
           <div id="recordStatusText" class="text-xs text-slate-400 font-medium">
             Prêt à enregistrer
+          </div>
+
+          <!-- Mes notes : puces griffonnées pendant la réunion, enrichies à partir de la transcription à l'analyse -->
+          <div id="recordNotesBox" class="w-full max-w-md space-y-1.5">
+            <div id="notesDraftBanner" class="hidden flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+              <span id="notesDraftText"></span>
+              <span class="flex items-center gap-2 shrink-0">
+                <button type="button" id="notesDraftRestore" class="font-semibold underline hover:text-white">Reprendre</button>
+                <button type="button" id="notesDraftDiscard" class="text-amber-300/80 hover:text-white">Ignorer</button>
+              </span>
+            </div>
+            <label for="recordNotesInput" class="block text-[11px] font-semibold text-slate-400">✍️ Mes notes <span class="font-normal text-slate-500">· une puce par ligne, rédigées à partir de la transcription à l’analyse</span></label>
+            <textarea id="recordNotesInput" rows="4" maxlength="4000" placeholder="budget ok ??&#10;devis Bob avant vendredi&#10;…" class="w-full bg-slate-900/50 border border-white/10 rounded-2xl px-4 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+            <div id="recordNotesCounter" class="text-[10px] text-slate-500 text-right"></div>
           </div>
 
           <!-- Transcription en direct (brouillon) -->
@@ -434,7 +448,10 @@
           <button id="tabTranscriptBtn" class="tab-btn py-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 transition">
             <span>📝</span><span>Transcription<span class="wide-sm"> mot pour mot</span></span>
           </button>
-          <button id="tabChatBtn" class="tab-btn py-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 transition">
+          <button id="tabNotesBtn" class="tab-btn py-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 transition">
+            <span>✍️</span><span>Mes notes</span>
+          </button>
+                    <button id="tabChatBtn" class="tab-btn py-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 transition">
             <span>💬</span><span>Assistant<span class="wide-sm"> IA</span></span>
           </button>
         </div>
@@ -549,6 +566,20 @@
           </div>
 
           <!-- TAB 3: CHAT ASSISTANT -->
+          <!-- TAB: MES NOTES -->
+          <div id="tabContentNotes" class="hidden max-w-3xl mx-auto space-y-4">
+            <div>
+              <label for="detailNotesInput" class="block text-[11px] font-semibold text-slate-400 mb-1">✍️ Mes puces <span class="font-normal text-slate-500">· une par ligne, prises en compte à la prochaine analyse (« Relancer IA »)</span></label>
+              <textarea id="detailNotesInput" rows="4" maxlength="4000" placeholder="budget ok ??&#10;devis Bob avant vendredi" class="w-full bg-slate-900/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+              <div class="flex items-center justify-between gap-2 mt-1">
+                <span id="notesStale" class="hidden text-[11px] font-semibold text-amber-300">⚠️ Modifié depuis la dernière analyse : relancez l’IA pour l’appliquer.</span>
+                <span id="detailNotesCounter" class="ml-auto text-[10px] text-slate-500"></span>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-500">Cliquez sur <span class="ref-chip pointer-events-none">↪ 00:00</span> pour retrouver le passage dans la transcription. Une note « à vérifier » contient un nom ou un chiffre que l’application n’a pas retrouvé dans les passages cités.</p>
+            <div id="notesCards" class="space-y-3"></div>
+          </div>
+
           <div id="tabContentChat" class="hidden max-w-3xl mx-auto flex flex-col h-full space-y-4">
             <div class="bg-gradient-to-r from-indigo-950/40 to-purple-950/30 border border-indigo-500/20 rounded-2xl p-4 text-xs text-indigo-200 flex items-center gap-3">
               <span class="text-lg">💡</span>
@@ -950,7 +981,17 @@
       </div>
       <div id="versionsList" class="overflow-y-auto p-6 space-y-5">
         <section class="version-entry">
-          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.17.1</span> — Modèles d’IA sur l’appareil : mesures et licences <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.18.0</span> — Mes notes enrichies <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <p class="text-[11px] text-slate-500 mb-1.5">24 décembre 2026</p>
+          <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
+            <li>Nouveau : « Mes notes » sous l’enregistreur. Griffonnez quelques puces pendant la réunion (une par ligne) ; à l’analyse, chacune est rédigée à partir de la transcription, avec le passage qui la justifie. L’horodatage est automatique et invisible, pauses déduites.</li>
+            <li>Un onglet « Mes notes » affiche vos puces et les notes rédigées. Chaque nombre et nom propre est contrôlé sans IA dans les passages cités : sinon la note est marquée « à vérifier » ; une puce jamais évoquée est « non retrouvée ». Les puces orientent aussi la synthèse.</li>
+            <li>Les puces se modifient à tout moment ; les changements s’appliquent à « Relancer IA » (une indication signale les notes modifiées). Limites : 60 puces et 4000 caractères.</li>
+            <li>Un brouillon local protège la saisie : il est proposé à la reprise après une fermeture ou un plantage, et le navigateur demande confirmation avant de quitter pendant un enregistrement. Les notes sont incluses dans les sauvegardes .voxai.</li>
+          </ul>
+        </section>
+        <section class="version-entry">
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.17.1</span> — Modèles d’IA sur l’appareil : mesures et licences</h4>
           <p class="text-[11px] text-slate-500 mb-1.5">24 décembre 2026</p>
           <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
             <li>Nouveau : « Tester » mesure aussi, pour un modèle de synthèse, le temps avant le premier mot, la vitesse de lecture de la consigne et la vitesse d’écriture en jetons par seconde.</li>

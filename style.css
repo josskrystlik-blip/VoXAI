@@ -806,3 +806,6 @@ mark.search-hit { background: rgba(250, 204, 21, 0.35); color: inherit; border-r
 @media (max-width: 1023.98px) { .wide-lg { display: none !important; } }
 @media (min-width: 640px) { .narrow-sm { display: none !important; } }
 @media (min-width: 768px) { .narrow-md { display: none !important; } }
+
+/* Mes notes : pastille d'état d'une note enrichie (à vérifier / non retrouvée) */
+.notes-badge { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; border: 1px solid; }

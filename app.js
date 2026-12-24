@@ -137,6 +137,16 @@ const elements = {
   orgNameInput: document.getElementById('orgNameInput'),
   recordContextInput: document.getElementById('recordContextInput'),
   detailContextInput: document.getElementById('detailContextInput'),
+  recordNotesInput: document.getElementById('recordNotesInput'),
+  recordNotesCounter: document.getElementById('recordNotesCounter'),
+  notesDraftBanner: document.getElementById('notesDraftBanner'),
+  notesDraftText: document.getElementById('notesDraftText'),
+  detailNotesInput: document.getElementById('detailNotesInput'),
+  detailNotesCounter: document.getElementById('detailNotesCounter'),
+  notesStale: document.getElementById('notesStale'),
+  notesCards: document.getElementById('notesCards'),
+  tabNotesBtn: document.getElementById('tabNotesBtn'),
+  tabContentNotes: document.getElementById('tabContentNotes'),
   diarizationEnabled: document.getElementById('diarizationEnabled'),
   diarizationUrl: document.getElementById('diarizationUrl'),
   diarizationFields: document.getElementById('diarizationFields'),
@@ -889,6 +899,171 @@ function pauseRecording() {
   }
 }
 
+// ==============================================================================
+// Mes notes : puces prises pendant la réunion, enrichies à l'analyse (voir db.js)
+// ==============================================================================
+
+const NOTES_MAX_CHARS = 4000;
+const NOTES_MAX_LINES = 60;
+const NOTES_DRAFT_KEY = 'voxai:notes-draft';
+let padNotes = []; // [{ t, text }] parallèle aux lignes de la zone de saisie (t : secondes écoulées, ou null)
+let padSaveTimer = null;
+
+function padItems() {
+  return padNotes.map(n => ({ t: n.t, text: n.text.trim() })).filter(n => n.text);
+}
+
+/** Texte saisi → puces ; une nouvelle ligne mémorise le temps écoulé de l'enregistrement (pauses déduites). */
+function padSyncFromText() {
+  const lines = elements.recordNotesInput.value.split('\n');
+  padNotes = lines.map((text, i) => {
+    const prev = padNotes[i];
+    if (!text.trim()) return { t: null, text };
+    if (prev && prev.text.trim()) return { t: prev.t, text };
+    return { t: state.isRecording ? state.recordElapsedSec : null, text };
+  });
+}
+
+function notesCounterText(items, chars) {
+  const n = items.length;
+  const warn = n >= Math.floor(NOTES_MAX_LINES * 0.8) || chars >= NOTES_MAX_CHARS * 0.8;
+  return { text: `${n}/${NOTES_MAX_LINES} · ${chars}/${NOTES_MAX_CHARS}`, warn };
+}
+
+function renderPadCounter() {
+  const items = padItems();
+  const { text, warn } = notesCounterText(items, elements.recordNotesInput.value.length);
+  elements.recordNotesCounter.textContent = text;
+  elements.recordNotesCounter.classList.toggle('text-amber-400', warn);
+  elements.recordNotesCounter.classList.toggle('text-slate-500', !warn);
+}
+
+function savePadDraft() {
+  clearTimeout(padSaveTimer);
+  padSaveTimer = setTimeout(() => {
+    try {
+      const items = padItems();
+      if (items.length) localStorage.setItem(NOTES_DRAFT_KEY, JSON.stringify({ items, saved_at: Date.now() }));
+      else localStorage.removeItem(NOTES_DRAFT_KEY);
+    } catch { /* stockage indisponible : le brouillon est facultatif */ }
+  }, 400);
+}
+
+function onPadInput() {
+  // Au plus 60 puces : le surplus (collage) est retiré
+  const lines = elements.recordNotesInput.value.split('\n');
+  let count = 0;
+  const kept = [];
+  for (const l of lines) { if (l.trim()) { count += 1; if (count > NOTES_MAX_LINES) break; } kept.push(l); }
+  if (kept.length !== lines.length) elements.recordNotesInput.value = kept.join('\n');
+  padSyncFromText();
+  renderPadCounter();
+  savePadDraft();
+}
+
+/** Puces saisies : lues une fois puis vidées (comme le contexte). */
+function takeMeetingNotes() {
+  const items = padItems();
+  elements.recordNotesInput.value = '';
+  padNotes = [];
+  clearTimeout(padSaveTimer);
+  try { localStorage.removeItem(NOTES_DRAFT_KEY); } catch { /* sans importance */ }
+  hideDraftBanner();
+  renderPadCounter();
+  return items;
+}
+
+function hideDraftBanner() { elements.notesDraftBanner.classList.add('hidden'); }
+
+/** Brouillon laissé par une page fermée ou plantée : proposé à la reprise, jamais appliqué sans demande. */
+function offerNotesDraft() {
+  let draft = null;
+  try { draft = JSON.parse(localStorage.getItem(NOTES_DRAFT_KEY) || 'null'); } catch { draft = null; }
+  const items = draft && Array.isArray(draft.items) ? draft.items.filter(x => x && typeof x.text === 'string' && x.text.trim()) : [];
+  if (!items.length || elements.recordNotesInput.value.trim()) return;
+  elements.notesDraftText.textContent = VoxI18n.t('Brouillon de notes récupéré ({0} puces).', items.length);
+  elements.notesDraftBanner.classList.remove('hidden');
+  elements.notesDraftBanner.dataset.items = JSON.stringify(items);
+}
+
+function restoreNotesDraft() {
+  let items = [];
+  try { items = JSON.parse(elements.notesDraftBanner.dataset.items || '[]'); } catch { items = []; }
+  elements.recordNotesInput.value = items.map(x => x.text).join('\n');
+  padNotes = items.map(x => ({ t: Number.isFinite(Number(x.t)) && x.t !== null ? Number(x.t) : null, text: x.text }));
+  hideDraftBanner();
+  renderPadCounter();
+}
+
+function discardNotesDraft() {
+  try { localStorage.removeItem(NOTES_DRAFT_KEY); } catch { /* sans importance */ }
+  hideDraftBanner();
+}
+
+async function postNotes(recId, items) {
+  if (!items || !items.length) return;
+  try {
+    await fetch(`/api/recordings/${recId}/notes`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: items })
+    });
+  } catch (err) { console.warn('[Notes] enregistrement impossible :', err); }
+}
+
+/** Onglet « Mes notes » d'une réunion : puces modifiables, notes enrichies avec leur source et leur contrôle. */
+function renderNotesTab(rec) {
+  const bullets = Array.isArray(rec.notes) ? rec.notes : [];
+  if (document.activeElement !== elements.detailNotesInput) elements.detailNotesInput.value = bullets.map(b => b.text).join('\n');
+  const { text, warn } = notesCounterText(bullets, elements.detailNotesInput.value.length);
+  elements.detailNotesCounter.textContent = text;
+  elements.detailNotesCounter.classList.toggle('text-amber-400', warn);
+  const result = rec.notes_result;
+  const signature = bullets.map(b => b.text).join('\n');
+  elements.notesStale.classList.toggle('hidden', !(result ? result.signature !== signature : bullets.length));
+  elements.tabNotesBtn.querySelector('span:last-child').textContent = bullets.length
+    ? VoxI18n.t('Mes notes ({0})', bullets.length) : VoxI18n.t('Mes notes');
+  if (!result || !result.items || !result.items.length) {
+    elements.notesCards.innerHTML = `<p class="text-xs text-slate-500">${escapeHtml(VoxI18n.t(bullets.length
+      ? 'Les notes seront rédigées à la prochaine analyse (« Relancer IA »).'
+      : 'Aucune note. Ajoutez des puces ci-dessus : elles seront rédigées à partir de la transcription à la prochaine analyse.'))}</p>`;
+    return;
+  }
+  elements.notesCards.innerHTML = result.items.map(it => {
+    const clockTxt = it.t != null ? ` <span class="font-mono text-slate-500">[${escapeHtml(formatDuration(it.t))}]</span>` : '';
+    const badge = it.status === 'ok' ? ''
+      : it.status === 'missing'
+        ? `<span class="notes-badge text-slate-400 border-slate-500/30 bg-slate-500/10">${escapeHtml(VoxI18n.t('non retrouvée dans la transcription'))}</span>`
+        : `<span class="notes-badge text-amber-300 border-amber-500/30 bg-amber-500/10" title="${escapeHtml((it.problems || []).join(', '))}">${escapeHtml(VoxI18n.t('à vérifier'))}${it.problems && it.problems.length && it.problems[0] !== 'refs' ? ` : ${escapeHtml(it.problems.join(', '))}` : ''}</span>`;
+    return `<div class="rounded-xl border border-white/10 bg-slate-900/40 p-3 ${it.status === 'missing' ? 'opacity-60' : ''}">
+      <div class="text-[11px] text-slate-400">${escapeHtml(it.bullet)}${clockTxt}</div>
+      ${it.note ? `<div class="mt-1 text-sm text-slate-100 leading-relaxed">${escapeHtml(it.note)}${refChips(it.refs)}</div>` : ''}
+      ${badge ? `<div class="mt-1.5">${badge}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function saveDetailNotes() {
+  const rec = state.activeRecording;
+  if (!rec) return;
+  const old = Array.isArray(rec.notes) ? rec.notes : [];
+  const lines = elements.detailNotesInput.value.split('\n').map(x => x.trim()).filter(Boolean);
+  // Une puce inchangée garde son horodatage ; une puce ajoutée après coup n'en a pas
+  const used = new Set();
+  const items = lines.slice(0, NOTES_MAX_LINES).map(text => {
+    const i = old.findIndex((b, k) => !used.has(k) && b.text === text);
+    if (i >= 0) { used.add(i); return { t: old[i].t, text }; }
+    return { t: null, text };
+  });
+  const res = await fetch(`/api/recordings/${rec.id}/notes`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: items })
+  });
+  if (res.ok) {
+    const { notes } = await res.json();
+    if (notes.length) rec.notes = notes; else delete rec.notes;
+    renderNotesTab(rec);
+    showToast('Notes enregistrées : relancez l’IA pour les appliquer', '✍️');
+  }
+}
+
 function cancelRecording() {
   if (!state.isRecording) return;
   state.audioChunks = [];
@@ -975,6 +1150,7 @@ async function handleRecordingStopped() {
     || VoxI18n.t('Conversation du {0}', new Date().toLocaleDateString(VoxI18n.locale));
 
   const meetingContext = elements.recordContextInput.value.trim();
+  const meetingNotes = takeMeetingNotes();
   const liveText = state.liveText || '';
   state.liveText = '';
   resetRecorderUI();
@@ -982,7 +1158,7 @@ async function handleRecordingStopped() {
   elements.recordTitleInput.value = '';
   elements.recordContextInput.value = '';
 
-  await uploadAndProcessAudio(audioBlob, customTitle, duration, mimeType, liveText, state.recordSource, meetingContext);
+  await uploadAndProcessAudio(audioBlob, customTitle, duration, mimeType, liveText, state.recordSource, meetingContext, meetingNotes);
 }
 
 /** Contexte saisi sur l'écran d'accueil : lu une fois, puis vidé. */
@@ -992,8 +1168,10 @@ function takeMeetingContext() {
   return text;
 }
 
-async function uploadAndProcessAudio(blob, title, duration, mimeType, liveText = '', source = '', meetingContext = '') {
+async function uploadAndProcessAudio(blob, title, duration, mimeType, liveText = '', source = '', meetingContext = '', meetingNotes = undefined) {
   showToast('Enregistrement de l’audio en local...', '⏳');
+  // Import d'un fichier : les puces de la zone de saisie sont prises à ce moment-là
+  if (meetingNotes === undefined) meetingNotes = takeMeetingNotes();
 
   try {
     const uploadRes = await fetch('/api/recordings/upload', {
@@ -1017,6 +1195,7 @@ async function uploadAndProcessAudio(blob, title, duration, mimeType, liveText =
         body: JSON.stringify({ text: liveText })
       });
     }
+    await postNotes(recordData.id, meetingNotes);
     await loadRecordings();
     
     // Basculer directement sur cet enregistrement
@@ -1046,6 +1225,7 @@ async function uploadBatchFilesAndProcess(files) {
     elements.recordContextInput.value = '';
     const sessionData = await createRes.json();
     const recId = sessionData.id;
+    await postNotes(recId, takeMeetingNotes());
 
     // 2. Envoyer chaque fichier successivement
     for (let i = 0; i < files.length; i++) {
@@ -1216,6 +1396,7 @@ function renderRecordingDetails() {
   elements.detailDuration.textContent = formatDuration(rec.duration || 0);
   elements.detailSize.textContent = formatBytes(rec.file_size || 0);
   elements.detailContextInput.value = rec.context || '';
+  renderNotesTab(rec);
 
   // File Count Badge & Multi-track Selector
   if (fileCount > 1) {
@@ -2565,6 +2746,7 @@ function switchTab(tabName) {
   const tabs = [
     { name: 'summary', btn: elements.tabSummaryBtn, content: elements.tabContentSummary },
     { name: 'transcript', btn: elements.tabTranscriptBtn, content: elements.tabContentTranscript },
+    { name: 'notes', btn: elements.tabNotesBtn, content: elements.tabContentNotes },
     { name: 'chat', btn: elements.tabChatBtn, content: elements.tabContentChat }
   ];
 
@@ -3011,6 +3193,25 @@ function setupEventListeners() {
   elements.copyTranscriptBtn.addEventListener('click', copyTranscriptOnly);
   document.getElementById('downloadAudioBtn').addEventListener('click', downloadCurrentAudio);
   document.getElementById('downloadWavBtn').addEventListener('click', downloadCurrentAudioAsWav);
+  // Mes notes : saisie pendant l'enregistrement (brouillon local) et modification après coup
+  elements.recordNotesInput.addEventListener('input', onPadInput);
+  elements.recordNotesInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && padItems().length >= NOTES_MAX_LINES) e.preventDefault();
+  });
+  document.getElementById('notesDraftRestore').addEventListener('click', restoreNotesDraft);
+  document.getElementById('notesDraftDiscard').addEventListener('click', discardNotesDraft);
+  elements.detailNotesInput.addEventListener('change', saveDetailNotes);
+  elements.detailNotesInput.addEventListener('input', () => {
+    const lines = elements.detailNotesInput.value.split('\n').filter(l => l.trim()).length;
+    const { text, warn } = notesCounterText(new Array(lines), elements.detailNotesInput.value.length);
+    elements.detailNotesCounter.textContent = text;
+    elements.detailNotesCounter.classList.toggle('text-amber-400', warn);
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (state.isRecording) { e.preventDefault(); e.returnValue = ''; }
+  });
+  renderPadCounter();
+  offerNotesDraft();
   // Contexte de la réunion : enregistré à la sortie du champ, pris en compte à la prochaine analyse
   elements.detailContextInput.addEventListener('change', async () => {
     const rec = state.activeRecording;
@@ -3050,19 +3251,22 @@ function setupEventListeners() {
   setupBackup();
   setupThemeToggle();
   elements.copySummaryBtn.addEventListener('click', copySummaryOnly);
-  elements.tabContentSummary.addEventListener('click', (e) => {
-    const chip = e.target.closest('.ref-chip');
-    if (!chip) return;
-    e.preventDefault();
-    e.stopPropagation();
-    goToSegment(parseInt(chip.dataset.seg, 10));
-  });
+  for (const tabContent of [elements.tabContentSummary, elements.tabContentNotes]) {
+    tabContent.addEventListener('click', (e) => {
+      const chip = e.target.closest('.ref-chip');
+      if (!chip) return;
+      e.preventDefault();
+      e.stopPropagation();
+      goToSegment(parseInt(chip.dataset.seg, 10));
+    });
+  }
   elements.deleteRecordBtn.addEventListener('click', deleteRecording);
 
   // Tabs
   elements.tabSummaryBtn.addEventListener('click', () => switchTab('summary'));
   elements.tabTranscriptBtn.addEventListener('click', () => switchTab('transcript'));
   elements.tabChatBtn.addEventListener('click', () => switchTab('chat'));
+  elements.tabNotesBtn.addEventListener('click', () => switchTab('notes'));
 
   // Chat
   elements.chatForm.addEventListener('submit', sendChatMessage);
