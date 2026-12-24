@@ -2,7 +2,7 @@ name: Vérification des styles
 
 # Les styles Tailwind et les polices sont générés dans vendor/ et versionnés
 # (l'interface ne dépend d'aucun CDN). Ce contrôle échoue si vendor/ n'a pas été
-# régénéré après une modification de l'interface : lancer `npm ci && npm run build`.
+# régénéré après une modification de l'interface : lancer `npm ci --ignore-scripts && npm run build`.
 on:
   pull_request:
   push:
@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
       - name: vendor/ doit être à jour
         run: |
