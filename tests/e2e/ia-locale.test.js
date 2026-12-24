@@ -76,9 +76,9 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
     // Téléchargement
     await row(page, 'Mini modèle').getByRole('button', { name: '⬇️' }).click();
     await page.waitForFunction(() => /installé \(/.test(document.getElementById('odList').textContent), null, { timeout: 60000 });
-    assert(log.some(p => p === '/tiny-embed/resolve/main/config.json') && log.some(p => p.endsWith('/onnx/model_quantized.onnx')), `fichiers demandés : ${log}`);
+    assert(log.some(p => p === '/tiny-embed/resolve/main/config.json') && log.some(p => /\/onnx\/model(_quantized)?\.onnx$/.test(p)), `fichiers demandés : ${log}`);
     const cached = await page.evaluate(async () => (await (await caches.open('voxai-models')).keys()).map(r => r.url));
-    assert(cached.some(u => u.endsWith('/tiny-embed/resolve/main/onnx/model_quantized.onnx')), `cache : ${cached}`);
+    assert(cached.some(u => /\/tiny-embed\/resolve\/main\/onnx\/model(_quantized)?\.onnx$/.test(u)), `cache : ${cached}`);
     // Essai : vrai moteur WebAssembly sous la CSP
     await row(page, 'Mini modèle').getByRole('button', { name: /Tester/ }).click();
     await page.waitForFunction(() => /vecteur de|Échec/.test(document.getElementById('odResult').textContent), null, { timeout: 60000 });
@@ -110,6 +110,7 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
     await page.fill('#odAddId', 'mini-importe');
     await page.setInputFiles('#odImportInput', FIXTURE);
     await page.waitForFunction(() => /importé/.test(document.getElementById('odResult').textContent));
+    await page.waitForFunction(() => /mini-importe[\s\S]*installé \(/.test(document.getElementById('odList').textContent));
     assert(/mini-importe/.test(await text(page, 'odList')) && /installé \(/.test(await text(page, 'odList')), `liste : ${await text(page, 'odList')}`);
     const cfg = await getConfig(page);
     assert(cfg.ondevice_models.length === 1 && cfg.ondevice_models[0].source === 'file', 'modèle importé non enregistré');

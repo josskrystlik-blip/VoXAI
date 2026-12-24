@@ -14,7 +14,7 @@ const DEFAULT_HOST = 'https://huggingface.co/';
 const engine = new URL('./vendor/ai/', import.meta.url).href;
 
 // Fichiers du moteur servis par l'application elle-même (jamais depuis un CDN)
-env.backends.onnx.wasm.wasmPaths = { mjs: `${engine}ort-wasm-simd-threaded.jsep.js`, wasm: `${engine}ort-wasm-simd-threaded.jsep.wasm` };
+env.backends.onnx.wasm.wasmPaths = { mjs: `${engine}ort-wasm-simd-threaded.asyncify.js`, wasm: `${engine}ort-wasm-simd-threaded.asyncify.wasm` };
 env.backends.onnx.wasm.numThreads = 1; // pas de SharedArrayBuffer : l'application n'est pas isolée (COOP/COEP)
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -39,16 +39,23 @@ async function dispose() {
 async function load(msg, report) {
   const { task, model, host, dtype, device: wanted } = msg;
   const gpu = wanted === 'wasm' ? null : await webgpuAdapter();
-  const device = gpu ? 'webgpu' : 'wasm';
-  const key = JSON.stringify([task, model, host || '', dtype || '', device]);
-  if (loaded && loaded.key === key) return { device, reused: true };
+  let device = gpu ? 'webgpu' : 'wasm';
+  if (loaded && loaded.key === JSON.stringify([task, model, host || '', dtype || '', device])) return { device, reused: true };
   await dispose();
   env.remoteHost = (host || DEFAULT_HOST).replace(/\/*$/, '/');
   const t0 = performance.now();
   const options = { device, progress_callback: (p) => report(p) };
   if (dtype) options.dtype = dtype;
-  const pipe = await pipeline(task, model, options);
-  loaded = { key, task, pipe, device };
+  let pipe;
+  try {
+    pipe = await pipeline(task, model, options);
+  } catch (err) {
+    if (device !== 'webgpu') throw err;
+    // Carte graphique annoncée mais inutilisable (pilote, mémoire…) : repli sur le processeur.
+    device = 'wasm';
+    pipe = await pipeline(task, model, { ...options, device });
+  }
+  loaded = { key: JSON.stringify([task, model, host || '', dtype || '', device]), task, pipe, device };
   return { device, load_ms: Math.round(performance.now() - t0) };
 }
 

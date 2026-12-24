@@ -1,7 +1,7 @@
 /**
  * Copie le moteur d'IA du navigateur (Transformers.js, licence Apache-2.0, et ONNX Runtime Web, licence MIT)
  * dans vendor/ai, pour exécuter de petits modèles sur l'appareil sans CDN. Seule la variante WebGPU + CPU
- * (« jsep ») est livrée : elle sert aussi de repli CPU quand WebGPU est absent.
+ * (« asyncify ») est livrée : elle sert aussi de repli CPU quand WebGPU est absent.
  */
 const fs = require('fs');
 const path = require('path');
@@ -19,8 +19,8 @@ const copy = (from, to) => fs.copyFileSync(from, path.join(outDir, to));
 const engine = fs.readFileSync(path.join(hf, 'dist', 'transformers.min.js'), 'utf8')
   .split('Mistral3ForConditionalGeneration').join('Mistral3ForCondGeneration');
 fs.writeFileSync(path.join(outDir, 'transformers.min.js'), engine);
-copy(path.join(ort, 'dist', 'ort-wasm-simd-threaded.jsep.mjs'), 'ort-wasm-simd-threaded.jsep.js');
-copy(path.join(ort, 'dist', 'ort-wasm-simd-threaded.jsep.wasm'), 'ort-wasm-simd-threaded.jsep.wasm');
+copy(path.join(ort, 'dist', 'ort-wasm-simd-threaded.asyncify.mjs'), 'ort-wasm-simd-threaded.asyncify.js');
+copy(path.join(ort, 'dist', 'ort-wasm-simd-threaded.asyncify.wasm'), 'ort-wasm-simd-threaded.asyncify.wasm');
 copy(path.join(hf, 'LICENSE'), 'LICENSE-transformers.txt');
 const version = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version;
 fs.writeFileSync(path.join(outDir, 'NOTICE.txt'),
