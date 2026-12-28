@@ -9,8 +9,8 @@
  * - Aucune autre requête n'est interceptée : appels à l'IA, à Confluence (y compris le relais
  *   /confluence/) et données (IndexedDB) ne passent jamais par ce cache.
  */
-const VERSION = 'v1.20.0';
-const CACHE = `voxai-${VERSION}-r2`;
+const VERSION = 'v1.20.1';
+const CACHE = `voxai-${VERSION}`;
 const APP_FILES = [
   './', 'index.html', 'theme-init.js', 'i18n.js', 'lang/en.js', 'db.js', 'app.js', 'local-ai.js', 'ai-worker.js', 'series.js', 'live.js', 'confluence.js', 'onboarding.js',
   'style.css', 'vendor/tailwind.css', 'vendor/fonts.css',
