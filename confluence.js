@@ -579,13 +579,13 @@
       }
       // Mémorise l'emplacement pour la prochaine publication
       const memo = { confluence_last_space: ui.spaceKey, confluence_last_parent: ui.target ? { ...ui.target, spaceKey: ui.spaceKey } : null };
-      await fetch('/api/config', { method: 'POST', body: JSON.stringify(memo) });
+      await window.voxFetch('/api/config', { method: 'POST', body: JSON.stringify(memo) });
       Object.assign(state.config, memo);
 
       const url = pageUrl(page);
       if (url) {
         // Lien repris dans l'e-mail aux participants
-        await fetch(`/api/recordings/${rec.id}/confluence`, { method: 'POST', body: JSON.stringify({ url, title: page.title }) });
+        await window.voxFetch(`/api/recordings/${rec.id}/confluence`, { method: 'POST', body: JSON.stringify({ url, title: page.title }) });
         rec.confluence_page = { url, title: page.title };
       }
       setStatus(`✓ Page ${action === 'update' ? 'mise à jour' : 'créée'} : <strong>${escapeHtml(page.title)}</strong>` +

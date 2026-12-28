@@ -106,7 +106,7 @@ app.use('/lang', express.static(path.join(ROOT, 'lang'), staticOpts));
 app.use('/icons', express.static(path.join(ROOT, 'icons'), staticOpts));
 
 app.get('/', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', 'no-store');
   res.sendFile(path.join(ROOT, 'index.html'));
 });
 
@@ -118,7 +118,11 @@ app.get('/:file', (req, res, next) => {
   if (name === 'manifest.webmanifest') {
     res.setHeader('Content-Type', 'application/manifest+json');
   }
-  res.setHeader('Cache-Control', 'no-cache');
+  if (name === 'sw.js' || name === 'index.html') {
+    res.setHeader('Cache-Control', 'no-store');
+  } else {
+    res.setHeader('Cache-Control', 'no-cache');
+  }
   res.sendFile(path.join(ROOT, name));
 });
 

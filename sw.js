@@ -10,7 +10,7 @@
  *   /confluence/) et données (IndexedDB) ne passent jamais par ce cache.
  */
 const VERSION = 'v1.20.0';
-const CACHE = `voxai-${VERSION}`;
+const CACHE = `voxai-${VERSION}-r2`;
 const APP_FILES = [
   './', 'index.html', 'theme-init.js', 'i18n.js', 'lang/en.js', 'db.js', 'app.js', 'local-ai.js', 'ai-worker.js', 'series.js', 'live.js', 'confluence.js', 'onboarding.js',
   'style.css', 'vendor/tailwind.css', 'vendor/fonts.css',
@@ -23,6 +23,7 @@ const APP_FILES = [
 // versionné pour ne pas être retéléchargé à chaque mise à jour de l'application.
 const ENGINE_CACHE = 'ai-engine-4.3.2';
 const NETWORK_FIRST = ['voxai-defaults.json', 'confluence-proxy.json'];
+// Mise à jour cache : interception locale /api/* via window.voxFetch (compatibilité window.fetch lecture seule)
 
 self.addEventListener('install', (event) => {
   // cache: 'reload' : toujours la version publiée, jamais une copie du cache HTTP
@@ -62,10 +63,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Page et fichiers de l'application : cache d'abord (même version partout), réseau en secours
+  // Page et fichiers de l'application : réseau d'abord (évite les scripts obsolètes en cache),
+  // copie en cache en secours pour le mode hors ligne.
   event.respondWith(
-    caches.match(req, { ignoreSearch: req.mode === 'navigate' })
-      .then(hit => hit || (req.mode === 'navigate' ? caches.match('index.html') : null))
-      .then(hit => hit || fetch(req))
+    fetch(req).then(res => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then(cache => cache.put(req, copy));
+      }
+      return res;
+    }).catch(() =>
+      caches.match(req, { ignoreSearch: req.mode === 'navigate' })
+        .then(hit => hit || (req.mode === 'navigate' ? caches.match('index.html') : null))
+    )
   );
 });

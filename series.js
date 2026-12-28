@@ -22,7 +22,7 @@
   const get = (id) => S.list.find(s => s.id === id) || null;
 
   async function reload() {
-    try { S.list = await (await fetch('/api/series')).json(); } catch { S.list = []; }
+    try { S.list = await (await window.voxFetch('/api/series')).json(); } catch { S.list = []; }
     renderSelectors();
     return S.list;
   }
@@ -204,7 +204,7 @@
     if (badEmail.length) { status.textContent = `Adresse invalide : ${badEmail.map(p => p.email).join(', ')}`; return; }
     const names = data.participants.map(p => p.name.toLowerCase());
     if (new Set(names).size !== names.length) { status.textContent = 'Deux participants portent le même nom.'; return; }
-    const res = await fetch(S.editing.id ? `/api/series/${encodeURIComponent(S.editing.id)}` : '/api/series', {
+    const res = await window.voxFetch(S.editing.id ? `/api/series/${encodeURIComponent(S.editing.id)}` : '/api/series', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
     });
     const saved = await res.json();
@@ -221,14 +221,14 @@
   async function remove() {
     if (!S.editing || !S.editing.id) return;
     if (!confirm(`Supprimer la série « ${S.editing.name} » ?\n\nSes enregistrements sont conservés (ils deviennent « sans série »).`)) return;
-    await fetch(`/api/series/${encodeURIComponent(S.editing.id)}`, { method: 'DELETE' });
+    await window.voxFetch(`/api/series/${encodeURIComponent(S.editing.id)}`, { method: 'DELETE' });
     if (S.filter === S.editing.id) S.filter = '';
     S.editing = null;
     $('seriesForm').classList.add('hidden');
     await reload();
     await loadRecordings();
     if (state.activeRecording) {
-      state.activeRecording.series_id = (await (await fetch(`/api/recordings/${state.activeRecording.id}`)).json()).series_id || null;
+      state.activeRecording.series_id = (await (await window.voxFetch(`/api/recordings/${state.activeRecording.id}`)).json()).series_id || null;
       renderDetail();
     }
     renderList();
@@ -257,7 +257,7 @@
 
   async function fetchActions(seriesId) {
     try {
-      const res = await fetch(`/api/series/${encodeURIComponent(seriesId)}/actions`);
+      const res = await window.voxFetch(`/api/series/${encodeURIComponent(seriesId)}/actions`);
       if (res.ok) return await res.json();
     } catch { /* base indisponible */ }
     return { meetings: [], actions: [] };
@@ -265,7 +265,7 @@
 
   /** Clôture (ou rouvre) une action d'une réunion de la série, retrouvée par son texte si besoin. */
   async function setActionDone(a, done) {
-    const res = await fetch(`/api/recordings/${encodeURIComponent(a.rec_id)}/actions`, {
+    const res = await window.voxFetch(`/api/recordings/${encodeURIComponent(a.rec_id)}/actions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ index: a.index, task: a.task, done })
@@ -451,7 +451,7 @@
     F.data.summaries = {};
     if (last) {
       try {
-        const rec = await (await fetch(`/api/recordings/${encodeURIComponent(last.id)}`)).json();
+        const rec = await (await window.voxFetch(`/api/recordings/${encodeURIComponent(last.id)}`)).json();
         const s = rec.summary || {};
         F.data.summaries[last.id] = {
           executive: s.executive || '',
@@ -481,7 +481,7 @@
     $('detailSeriesSelect').addEventListener('change', async (e) => {
       const rec = state.activeRecording;
       if (!rec) return;
-      const res = await fetch(`/api/recordings/${rec.id}/series`, {
+      const res = await window.voxFetch(`/api/recordings/${rec.id}/series`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ series_id: e.target.value || null })
       });
       if (!res.ok) { showToast('Rattachement impossible', '⚠️'); renderDetail(); return; }

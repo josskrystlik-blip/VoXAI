@@ -2281,7 +2281,7 @@ ${EDIT_RULE}${CHAT_LANG}`;
   // ============================================================================
 
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = async function (input, init) {
+  async function voxFetch(input, init) {
     if (typeof input !== 'string' || !input.startsWith('/api/')) return nativeFetch(input, init);
     const url = new URL(input, location.origin);
     const req = new Request(url, init);
@@ -2291,7 +2291,24 @@ ${EDIT_RULE}${CHAT_LANG}`;
       console.error('[VoxAI local]', err);
       return json(500, { success: false, error: err.message });
     }
-  };
+  }
+  window.voxFetch = voxFetch;
+  try {
+    const desc = Object.getOwnPropertyDescriptor(window, 'fetch')
+      || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(window), 'fetch');
+    if (!desc || desc.writable) {
+      window.fetch = voxFetch;
+    } else if (desc.configurable) {
+      Object.defineProperty(window, 'fetch', {
+        value: voxFetch,
+        writable: true,
+        configurable: true,
+        enumerable: desc.enumerable !== false,
+      });
+    }
+  } catch {
+    // window.fetch n'est pas modifiable dans cet environnement : window.voxFetch prend le relais
+  }
 
   // Une analyse interrompue (onglet fermé pendant le traitement) ne doit pas rester bloquée
   store.all('recordings').then(recs => Promise.all(recs

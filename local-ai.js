@@ -60,7 +60,7 @@
   }
 
   async function saveUserModels(list) {
-    const res = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ondevice_models: list }) });
+    const res = await window.voxFetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ondevice_models: list }) });
     if (!res.ok) throw new Error('enregistrement impossible');
     if (typeof state !== 'undefined' && state.config) state.config.ondevice_models = list;
   }

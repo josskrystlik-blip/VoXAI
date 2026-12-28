@@ -181,7 +181,7 @@ async function init() {
   // Premier lancement : assistant de démarrage (IA, Confluence, première série)
   if (window.VoxOnboarding && VoxOnboarding.shouldAutoOpen()) {
     setTimeout(() => VoxOnboarding.open(), 400);
-  } else if (state.config.provider === 'gemini' && !state.config.gemini_api_key && !cloudDisabled()) {
+  } else if (state.config && state.config.provider === 'gemini' && !state.config.gemini_api_key && !cloudDisabled()) {
     // Sans clé d'API Gemini, ouvrir les réglages pour guider l'utilisateur
     setTimeout(() => {
       openSettingsModal();
@@ -251,7 +251,7 @@ function setupSidebar() {
 
 async function loadConfig() {
   try {
-    const res = await fetch('/api/config');
+    const res = await window.voxFetch('/api/config');
     state.config = await res.json();
     // Langue de l'interface : réglage de l'utilisateur, sinon celui de l'administrateur, sinon le navigateur
     if (window.VoxI18n) VoxI18n.setLanguage(state.config.ui_language || '');
@@ -261,20 +261,83 @@ async function loadConfig() {
   }
 }
 
+function shortDeviceModel(ref) {
+  const clean = String(ref || '').replace(/^(stt|llm):/, '').split('@')[0];
+  return clean.split('/').pop() || clean;
+}
+
 function updateProviderBadge() {
   if (!state.config) return;
-  const isGemini = state.config.provider === 'gemini';
-  
-  if (isGemini) {
-    elements.providerDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-    elements.providerName.textContent = `Cloud (${state.config.gemini_model || 'gemini-3.5-flash-lite'})`;
-    elements.providerBadgeBtn.title = `${elements.providerName.textContent} — paramètres de l'IA`;
+  const cfg = state.config;
+  const policy = cloudDisabled();
+  const isGemini = cfg.provider === 'gemini' && !policy;
+  const hasGeminiKey = !!(cfg.gemini_api_key || '').trim();
+  const geminiModel = cfg.gemini_model || 'gemini-3.5-flash-lite';
+  const odStt = /^(1|true|yes|oui)$/i.test(String(cfg.ondevice_stt_use)) && !!cfg.ondevice_stt_model;
+  const odLlm = /^(1|true|yes|oui)$/i.test(String(cfg.ondevice_llm_use)) && !!cfg.ondevice_llm_model;
+
+  // Transcription (Whisper / Gemini / modèle sur l'appareil)
+  let stt = { configured: false, cloud: false, label: 'Whisper non configuré', detail: 'non configurée' };
+  if (odStt) {
+    const m = shortDeviceModel(cfg.ondevice_stt_model);
+    stt = { configured: true, cloud: false, label: m, detail: `${m} (sur l'appareil)` };
+  } else if (isGemini) {
+    if (hasGeminiKey) {
+      stt = { configured: true, cloud: true, label: geminiModel, detail: `${geminiModel} (Cloud)` };
+    }
+  } else if (cfg.local_stt_mode === 'cloud' && !policy) {
+    if (hasGeminiKey) {
+      stt = { configured: true, cloud: true, label: geminiModel, detail: `${geminiModel} (Cloud)` };
+    } else {
+      stt = { configured: false, cloud: true, label: 'Clé Gemini manquante', detail: 'clé Gemini manquante' };
+    }
+  } else if ((cfg.on_prem_stt_url || '').trim()) {
+    const m = (cfg.on_prem_stt_model || 'whisper-1').trim();
+    stt = { configured: true, cloud: false, label: m, detail: `${m} (sur site)` };
+  }
+
+  // LLM (synthèse & assistant)
+  let llm = { configured: false, cloud: false, label: 'LLM non configuré', detail: 'non configuré' };
+  if (odLlm) {
+    const m = shortDeviceModel(cfg.ondevice_llm_model);
+    llm = { configured: true, cloud: false, label: m, detail: `${m} (sur l'appareil)` };
+  } else if (isGemini) {
+    if (hasGeminiKey) {
+      llm = { configured: true, cloud: true, label: geminiModel, detail: `${geminiModel} (Cloud)` };
+    }
+  } else if ((cfg.local_llm_url || cfg.on_prem_llm_url || '').trim()) {
+    const m = (cfg.local_llm_model || cfg.on_prem_llm_model || '').trim();
+    if (m) {
+      llm = { configured: true, cloud: false, label: m, detail: `${m} (sur site)` };
+    }
+  }
+
+  const anyCloud = (stt.configured && stt.cloud) || (llm.configured && llm.cloud);
+  const bothLocal = stt.configured && llm.configured && !anyCloud;
+  const bothCloud = stt.configured && llm.configured && stt.cloud && llm.cloud;
+
+  if (!stt.configured && !llm.configured) {
+    elements.providerDot.className = 'w-2 h-2 rounded-full bg-slate-500 shrink-0';
+    elements.providerName.textContent = 'IA non configurée';
+    elements.providerBadgeBtn.title = "IA non configurée — cliquez pour configurer Whisper et le LLM";
+  } else if (!stt.configured || !llm.configured) {
+    elements.providerDot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+    elements.providerName.textContent = `${stt.label} · ${llm.label}`;
+    elements.providerBadgeBtn.title = `STT : ${stt.detail} · LLM : ${llm.detail} — paramètres de l'IA`;
+  } else if (bothCloud) {
+    elements.providerDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0';
+    elements.providerName.textContent = stt.label === llm.label
+      ? `Cloud (${llm.label})`
+      : `${stt.label} · ${llm.label}`;
+    elements.providerBadgeBtn.title = `STT : ${stt.detail} · LLM : ${llm.detail} — paramètres de l'IA`;
+  } else if (bothLocal) {
+    elements.providerDot.className = 'w-2 h-2 rounded-full bg-purple-400 animate-pulse shrink-0';
+    elements.providerName.textContent = `🔒 ${stt.label} · ${llm.label}`;
+    elements.providerBadgeBtn.title = `100 % sur site — STT : ${stt.detail} · LLM : ${llm.detail} — paramètres de l'IA`;
   } else {
-    const model = state.config.local_llm_model || state.config.on_prem_llm_model || 'Local';
-    const hybrid = state.config.local_stt_mode === 'cloud' && !cloudDisabled();
-    elements.providerDot.className = `w-2 h-2 rounded-full ${hybrid ? 'bg-amber-400' : 'bg-purple-400'} animate-pulse`;
-    elements.providerName.textContent = hybrid ? `LLM local (${model}) + transcription Google` : `🔒 100 % sur site (${model})`;
-    elements.providerBadgeBtn.title = `${elements.providerName.textContent} — paramètres de l'IA`;
+    elements.providerDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
+    elements.providerName.textContent = `☁️ ${stt.label} · ${llm.label}`;
+    elements.providerBadgeBtn.title = `Hybride — STT : ${stt.detail} · LLM : ${llm.detail} — paramètres de l'IA`;
   }
 }
 
@@ -403,7 +466,7 @@ async function detectLocalModels() {
 
   try {
     const key = elements.localLlmApiKey.value.trim();
-    const res = await fetch(`/api/local-models?url=${encodeURIComponent(url)}&key=${encodeURIComponent(key)}`);
+    const res = await window.voxFetch(`/api/local-models?url=${encodeURIComponent(url)}&key=${encodeURIComponent(key)}`);
     const data = await res.json();
     if (elements.detectLocalModelsBtn) elements.detectLocalModelsBtn.disabled = false;
 
@@ -515,7 +578,7 @@ async function testDiarization() {
   status.textContent = 'Test en cours…';
   status.className = 'text-[11px] text-amber-400 animate-pulse';
   try {
-    const res = await fetch('/api/diarization/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(readAiForm()) });
+    const res = await window.voxFetch('/api/diarization/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(readAiForm()) });
     const d = await res.json();
     const lines = [];
     let ok = true;
@@ -543,7 +606,7 @@ async function testConnection() {
   const payload = readAiForm();
 
   try {
-    const res = await fetch('/api/test-connection', {
+    const res = await window.voxFetch('/api/test-connection', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -566,7 +629,7 @@ async function saveSettings() {
   const payload = { ...readAiForm(), ...(window.VoxConfluence ? VoxConfluence.readSettings() : {}) };
 
   try {
-    const res = await fetch('/api/config', {
+    const res = await window.voxFetch('/api/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -1009,7 +1072,7 @@ function discardNotesDraft() {
 async function postNotes(recId, items) {
   if (!items || !items.length) return;
   try {
-    await fetch(`/api/recordings/${recId}/notes`, {
+    await window.voxFetch(`/api/recordings/${recId}/notes`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: items })
     });
   } catch (err) { console.warn('[Notes] enregistrement impossible :', err); }
@@ -1059,7 +1122,7 @@ async function saveDetailNotes() {
     if (i >= 0) { used.add(i); return { t: old[i].t, text }; }
     return { t: null, text };
   });
-  const res = await fetch(`/api/recordings/${rec.id}/notes`, {
+  const res = await window.voxFetch(`/api/recordings/${rec.id}/notes`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: items })
   });
   if (res.ok) {
@@ -1180,7 +1243,7 @@ async function uploadAndProcessAudio(blob, title, duration, mimeType, liveText =
   if (meetingNotes === undefined) meetingNotes = takeMeetingNotes();
 
   try {
-    const uploadRes = await fetch('/api/recordings/upload', {
+    const uploadRes = await window.voxFetch('/api/recordings/upload', {
       method: 'POST',
       headers: {
         'Content-Type': mimeType,
@@ -1195,7 +1258,7 @@ async function uploadAndProcessAudio(blob, title, duration, mimeType, liveText =
 
     const recordData = await uploadRes.json();
     if (liveText) {
-      await fetch(`/api/recordings/${recordData.id}/live`, {
+      await window.voxFetch(`/api/recordings/${recordData.id}/live`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: liveText })
@@ -1223,7 +1286,7 @@ async function uploadBatchFilesAndProcess(files) {
 
   try {
     // 1. Créer la session
-    const createRes = await fetch('/api/recordings/create', {
+    const createRes = await window.voxFetch('/api/recordings/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, series_id: (window.VoxSeries && VoxSeries.selectedId()) || null, context: elements.recordContextInput.value.trim() })
@@ -1238,7 +1301,7 @@ async function uploadBatchFilesAndProcess(files) {
       const file = files[i];
       showToast(`Téléversement ${i + 1}/${files.length} : "${file.name}"...`, '📤');
 
-      await fetch(`/api/recordings/${recId}/files`, {
+      await window.voxFetch(`/api/recordings/${recId}/files`, {
         method: 'POST',
         headers: {
           'Content-Type': file.type || 'audio/webm',
@@ -1267,7 +1330,7 @@ async function uploadBatchFilesAndProcess(files) {
 
 async function loadRecordings() {
   try {
-    const res = await fetch('/api/recordings');
+    const res = await window.voxFetch('/api/recordings');
     state.recordings = await res.json();
     renderRecordingsList();
     checkBackupReminder();
@@ -1369,7 +1432,7 @@ function selectAudioTrack(index) {
 
 async function selectRecording(id) {
   try {
-    const res = await fetch(`/api/recordings/${id}`);
+    const res = await window.voxFetch(`/api/recordings/${id}`);
     if (!res.ok) throw new Error('Enregistrement introuvable');
     const rec = await res.json();
     state.activeRecording = rec;
@@ -1621,7 +1684,7 @@ async function renameSpeaker(oldName) {
   if (!rec || !oldName) return;
   const newName = (prompt(`Nouveau nom pour « ${oldName} » :`, oldName) || '').trim();
   if (!newName || newName === oldName) return;
-  const res = await fetch(`/api/recordings/${rec.id}/speakers`, {
+  const res = await window.voxFetch(`/api/recordings/${rec.id}/speakers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: oldName, to: newName })
@@ -1632,7 +1695,7 @@ async function renameSpeaker(oldName) {
     return;
   }
   // Rafraîchit uniquement les onglets, sans réinitialiser le lecteur audio
-  const fresh = await (await fetch(`/api/recordings/${rec.id}`)).json();
+  const fresh = await (await window.voxFetch(`/api/recordings/${rec.id}`)).json();
   if (state.activeRecording !== rec) return;
   rec.transcription = fresh.transcription;
   rec.summary = fresh.summary;
@@ -1892,7 +1955,7 @@ function summaryChanges(current, proposed, currentTitle, proposedTitle) {
 
 /** Titre de la réunion modifiable après coup ; une fois saisi, l'IA ne le remplace plus. */
 async function saveTitle(recId, payload) {
-  const res = await fetch(`/api/recordings/${recId}/title`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const res = await window.voxFetch(`/api/recordings/${recId}/title`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   if (!res.ok) return null;
   const data = await res.json();
   if (state.activeRecording && state.activeRecording.id === recId) {
@@ -1938,7 +2001,7 @@ function startTitleEdit() {
 async function refreshAfterSummaryChange(recId) {
   await loadRecordings();
   if (state.activeRecording && state.activeRecording.id === recId) {
-    const fresh = await (await fetch(`/api/recordings/${recId}`)).json();
+    const fresh = await (await window.voxFetch(`/api/recordings/${recId}`)).json();
     state.activeRecording.summary = fresh.summary;
     state.activeRecording.title = fresh.title;
     elements.detailTitle.textContent = fresh.title;
@@ -1954,7 +2017,7 @@ function buildProposalCard(proposal) {
   const body = card.querySelector('.proposal-body');
 
   (async () => {
-    const res = await fetch(`/api/recordings/${encodeURIComponent(proposal.recording_id)}`);
+    const res = await window.voxFetch(`/api/recordings/${encodeURIComponent(proposal.recording_id)}`);
     if (!res.ok) { body.textContent = "Enregistrement introuvable : la proposition ne peut pas être appliquée."; return; }
     const rec = await res.json();
     const changes = summaryChanges(rec.summary, proposal.summary, rec.title, proposal.title);
@@ -1978,7 +2041,7 @@ function buildProposalCard(proposal) {
     };
     const apply = btn('✅ Appliquer la correction', 'proposal-apply', async () => {
       apply.disabled = true;
-      const r = await fetch(`/api/recordings/${encodeURIComponent(proposal.recording_id)}/summary`, {
+      const r = await window.voxFetch(`/api/recordings/${encodeURIComponent(proposal.recording_id)}/summary`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ summary: proposal.summary, title: proposal.title })
       });
@@ -1987,7 +2050,7 @@ function buildProposalCard(proposal) {
       await refreshAfterSummaryChange(proposal.recording_id);
       bar.innerHTML = '<span class="text-emerald-400 font-semibold">✓ Correction appliquée</span>';
       btn('↩️ Annuler', 'proposal-ignore', async () => {
-        const u = await fetch(`/api/recordings/${encodeURIComponent(proposal.recording_id)}/summary/undo`, { method: 'POST' });
+        const u = await window.voxFetch(`/api/recordings/${encodeURIComponent(proposal.recording_id)}/summary/undo`, { method: 'POST' });
         if (!u.ok) { showToast("Impossible d'annuler", '⚠️'); return; }
         await refreshAfterSummaryChange(proposal.recording_id);
         bar.innerHTML = '<span class="text-slate-400">↩️ Correction annulée : la synthèse précédente est rétablie.</span>';
@@ -2038,7 +2101,7 @@ function updateAssistantContext() {
 async function loadAssistantHistory() {
   const { messages } = assistantEls();
   const focus = assistantFocus();
-  const history = await (await fetch(`/api/assistant/history${focus ? `?focus_id=${encodeURIComponent(focus)}` : ''}`)).json();
+  const history = await (await window.voxFetch(`/api/assistant/history${focus ? `?focus_id=${encodeURIComponent(focus)}` : ''}`)).json();
   const title = focus && state.activeRecording ? escapeHtml(state.activeRecording.title) : '';
   messages.innerHTML = `<div class="p-3 rounded-xl bg-slate-800/40 border border-slate-700/40 text-xs text-slate-300">
     ${focus
@@ -2078,7 +2141,7 @@ async function sendAssistantMessage(e) {
   messages.scrollTop = messages.scrollHeight;
   const focus = assistantFocus();
   try {
-    const res = await fetch('/api/assistant/chat', {
+    const res = await window.voxFetch('/api/assistant/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: msg, focus_id: focus })
     });
@@ -2103,7 +2166,7 @@ function setupAssistant() {
   document.getElementById('assistantClearBtn').addEventListener('click', async () => {
     const focus = assistantFocus();
     if (!confirm(focus ? 'Effacer la conversation de cette réunion avec l’assistant ?' : "Effacer la conversation de l'assistant (accueil) ?")) return;
-    await fetch(`/api/assistant/history${focus ? `?focus_id=${encodeURIComponent(focus)}` : ''}`, { method: 'DELETE' });
+    await window.voxFetch(`/api/assistant/history${focus ? `?focus_id=${encodeURIComponent(focus)}` : ''}`, { method: 'DELETE' });
     loadAssistantHistory();
   });
   panel.querySelectorAll('.assistant-chip').forEach(chip => chip.addEventListener('click', () => {
@@ -2624,7 +2687,7 @@ async function triggerAIProcessing(recId) {
   }
 
   try {
-    const res = await fetch(`/api/recordings/${recId}/process`, {
+    const res = await window.voxFetch(`/api/recordings/${recId}/process`, {
       method: 'POST'
     });
     const data = await res.json();
@@ -2663,7 +2726,7 @@ async function sendChatMessage(e) {
   elements.chatMessages.scrollTop = elements.chatMessages.scrollHeight;
 
   try {
-    const res = await fetch(`/api/recordings/${state.activeRecording.id}/chat`, {
+    const res = await window.voxFetch(`/api/recordings/${state.activeRecording.id}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: msg })
@@ -2928,7 +2991,7 @@ async function runPendingAnalyses() {
   try {
     for (const rec of list) {
       showToast(`Analyse ${done + 1}/${list.length} : « ${rec.title} »…`, '🧠');
-      const res = await fetch(`/api/recordings/${rec.id}/process`, { method: 'POST' });
+      const res = await window.voxFetch(`/api/recordings/${rec.id}/process`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (data.offline) { showToast('Réseau de nouveau indisponible : analyses restantes en attente.', '📴'); break; }
       if (data.success) done++;
@@ -2966,7 +3029,8 @@ function setupOffline() {
 /** Application installable et disponible hors ligne (service worker sw.js). */
 function setupPwa() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
-  navigator.serviceWorker.register('sw.js').then(reg => {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update().catch(() => {});
     reg.addEventListener('updatefound', () => {
       const sw = reg.installing;
       if (!sw) return;
@@ -3096,7 +3160,7 @@ async function deleteRecording() {
   if (!confirm(`Supprimer définitivement l'enregistrement "${rec.title}" ?`)) return;
 
   try {
-    const res = await fetch(`/api/recordings/${rec.id}`, { method: 'DELETE' });
+    const res = await window.voxFetch(`/api/recordings/${rec.id}`, { method: 'DELETE' });
     if (res.ok) {
       showToast('Enregistrement supprimé', '🗑️');
       state.activeRecording = null;
@@ -3171,7 +3235,7 @@ function setupEventListeners() {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         showToast(`Ajout de "${file.name}" (${i + 1}/${files.length})...`, '📤');
-        await fetch(`/api/recordings/${recId}/files`, {
+        await window.voxFetch(`/api/recordings/${recId}/files`, {
           method: 'POST',
           headers: {
             'Content-Type': file.type || 'audio/webm',
@@ -3222,7 +3286,7 @@ function setupEventListeners() {
   elements.detailContextInput.addEventListener('change', async () => {
     const rec = state.activeRecording;
     if (!rec) return;
-    const res = await fetch(`/api/recordings/${rec.id}/context`, {
+    const res = await window.voxFetch(`/api/recordings/${rec.id}/context`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ context: elements.detailContextInput.value })
     });
@@ -3240,7 +3304,7 @@ function setupEventListeners() {
     const rec = state.activeRecording;
     if (!box || !rec || !rec.summary) return;
     const index = Number(box.dataset.index);
-    const res = await fetch(`/api/recordings/${rec.id}/actions`, {
+    const res = await window.voxFetch(`/api/recordings/${rec.id}/actions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ index, done: box.checked })

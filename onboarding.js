@@ -94,7 +94,7 @@
     status.textContent = 'Test en cours…';
     status.className = 'text-[11px] text-amber-400 animate-pulse';
     try {
-      const res = await fetch('/api/test-connection', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...state.config, ...aiPayload() }) });
+      const res = await window.voxFetch('/api/test-connection', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...state.config, ...aiPayload() }) });
       const data = await res.json();
       status.textContent = (data.success ? '✓ ' : '✗ ') + data.message;
       status.className = `text-[11px] ${data.success ? 'text-emerald-400' : 'text-rose-400'}`;
@@ -167,7 +167,7 @@
   async function createSeries() {
     const name = $('wzSeriesName').value.trim();
     if (!name) return true; // étape facultative
-    const res = await fetch('/api/series', { method: 'POST', body: JSON.stringify({ name, type: $('wzSeriesType').value, participants: parsePeople($('wzSeriesPeople').value) }) });
+    const res = await window.voxFetch('/api/series', { method: 'POST', body: JSON.stringify({ name, type: $('wzSeriesType').value, participants: parsePeople($('wzSeriesPeople').value) }) });
     if (!res.ok) { $('wizardError').textContent = 'Série non créée : ' + ((await res.json().catch(() => ({}))).error || res.status); return false; }
     const series = await res.json();
     lsSet('voxai_last_series', series.id);
@@ -185,7 +185,7 @@
   // ---------------------------------------------------------------------------
 
   async function saveConfig(payload) {
-    await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    await window.voxFetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     state.config = { ...state.config, ...payload };
     updateProviderBadge();
     document.dispatchEvent(new CustomEvent('voxai:config-changed'));
