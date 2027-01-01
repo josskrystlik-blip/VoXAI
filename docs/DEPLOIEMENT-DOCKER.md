@@ -120,9 +120,9 @@ VoxAI : proxy Confluence actif vers https://confluence.entreprise.fr
 | :--- | :--- |
 | Réglages | Moteur forcé sur le LLM interne, transcription forcée sur Whisper, clé Gemini effacée, **quel que soit ce que l'utilisateur a enregistré**. |
 | Interface | Gemini, le mode Hybride, la transcription en direct du navigateur (qui enverrait l'audio à Google ou Microsoft) et l'option Gmail sont masqués. L'assistant de démarrage et les paramètres affichent « Mode 100 % interne imposé par votre administrateur ». |
-| Navigateur | La politique de sécurité (CSP `connect-src`) n'autorise que l'application et les serveurs déclarés dans `VOXAI_LLM_URL`, `VOXAI_STT_URL` et `VOXAI_CONFLUENCE_URL`. **Même un réglage erroné ne peut pas joindre Google** : le navigateur bloque la requête. |
+| Navigateur | La politique de sécurité (CSP `connect-src`) n'autorise que l'application et les serveurs déclarés dans `VOXAI_LLM_URL`, `VOXAI_STT_URL`, `VOXAI_DIARIZATION_URL`, `VOXAI_CONFLUENCE_URL` et `VOXAI_MODELS_URL`. **Même un réglage erroné ne peut pas joindre Google** : le navigateur bloque la requête. |
 
-> Sans `VOXAI_LLM_URL`, la restriction réseau n'est pas appliquée (un avertissement apparaît dans les journaux) : définissez alors `VOXAI_CSP_CONNECT_SRC` vous-même.
+> La restriction s'applique même sans `VOXAI_LLM_URL` (IA 100 % sur l'appareil) : déclarez donc chaque serveur interne utilisé, ou définissez `VOXAI_CSP_CONNECT_SRC` vous-même.
 
 Même sans politique imposée, VoxAI est **100 % sur site par défaut** dès que le LLM de l'entreprise est choisi : la transcription passe par Whisper, et la transcription en direct du navigateur est coupée. Le mode Hybride (audio vers Google) ne s'active que sur choix explicite, signalé ⚠️.
 

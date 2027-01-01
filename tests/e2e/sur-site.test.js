@@ -81,7 +81,7 @@ const statusDone = (sel) => (page) => page.waitForFunction(s => { const t = docu
     assert(await page.isHidden('#wizardModal'), 'assistant non fermé');
     const cfg = await getConfig(page);
     assert(cfg.provider === 'local' && cfg.local_stt_mode === 'local' && cfg.local_llm_url === LLM && cfg.on_prem_stt_model === 'whisper-large-v3' && cfg.confluence_token === 'pat-perso', `réglages : ${JSON.stringify(cfg)}`);
-    assert(await page.textContent('#providerName') === '🔒 100 % sur site (gpt-oss-120b)', `badge : ${await page.textContent('#providerName')}`);
+    assert(await page.textContent('#providerName') === '🔒 whisper-large-v3 · gpt-oss-120b', `badge : ${await page.textContent('#providerName')}`);
     assert(await page.$eval('#seriesSelect', s => s.options[s.selectedIndex].text) === 'Point Alpha', 'série présélectionnée');
     assert(await page.isDisabled('#liveToggle'), 'transcription en direct (audio vers Google) disponible en 100 % sur site');
     // Analyse : Whisper puis LLM, rien vers Google
@@ -182,7 +182,7 @@ const statusDone = (sel) => (page) => page.waitForFunction(s => { const t = docu
     await page.check('input[name="local_stt_mode"][value="local"]');
     await page.click('#saveSettingsBtn');
     await page.waitForSelector('#settingsModal', { state: 'hidden' });
-    assert(await page.textContent('#providerName') === '🔒 100 % sur site (mistral-small)', `badge : ${await page.textContent('#providerName')}`);
+    assert(await page.textContent('#providerName') === '🔒 whisper-1 · mistral-small', `badge : ${await page.textContent('#providerName')}`);
     const rec = await importAudio(page);
     const chat = c.l.calls.filter(x => x.path.endsWith('/chat/completions')).pop();
     assert(rec.status === 'completed' && chat.body.model === 'mistral-small' && chat.auth === 'Bearer cle-llm', 'synthèse par le modèle choisi');
@@ -194,7 +194,7 @@ const statusDone = (sel) => (page) => page.waitForFunction(s => { const t = docu
   await t.scenario('Mode Hybride : transcription par Google, synthèse par le LLM, signalé', async () => {
     const c = corp();
     const { context, page } = await openApp(browser, base, { servers: c.servers, gemini: c.g, config: { ...ON_PREM, local_stt_mode: 'cloud', gemini_api_key: 'cle-gemini' } });
-    assert(await page.textContent('#providerName') === 'LLM local (gpt-oss-120b) + transcription Google', `badge : ${await page.textContent('#providerName')}`);
+    assert(await page.textContent('#providerName') === '☁️ gemini-3.5-flash-lite · gpt-oss-120b', `badge : ${await page.textContent('#providerName')}`);
     assert(await page.isEnabled('#liveToggle'), 'transcription en direct disponible en Hybride');
     const rec = await importAudio(page);
     assert(rec.status === 'completed' && c.g.analyses.length === 1 && c.w.calls === 0, 'transcription par Gemini');
