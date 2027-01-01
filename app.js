@@ -555,7 +555,7 @@ function dataFlows(cfg) {
       : [{ label: 'Texte → synthèse et assistant', dest: gemini ? 'Google (Gemini)' : `LLM · ${hostOf(llm)}`, cloud: gemini }]),
     ...((device || (!gemini && !hybrid)) && /^(1|true|yes|oui)$/i.test(String(cfg.diarization_enabled)) && cfg.diarization_url
       ? [{ label: 'Audio → séparation des voix', dest: `Service · ${hostOf(cfg.diarization_url)}`, cloud: false }] : []),
-    { label: 'Transcription en direct', dest: policy || (!gemini && !hybrid) ? 'Désactivée' : 'Navigateur → Google / Microsoft (si activée)', cloud: !(policy || (!gemini && !hybrid)) },
+    { label: 'Transcription en direct', dest: policy || (!gemini && !hybrid) ? 'Désactivée' : (window.VoxLive && VoxLive.engine === 'gemini-live') ? 'Google (Gemini Live, relais serveur — si activée)' : 'Navigateur → Google / Microsoft (si activée)', cloud: !(policy || (!gemini && !hybrid)) },
     { label: 'Comptes rendus publiés', dest: cfg.confluence_url ? `Confluence · ${hostOf(cfg.confluence_url)}` : 'Confluence non configuré', cloud: false },
     { label: 'Fichiers de référence → assistant', dest: gemini ? 'Google (Gemini)' : `LLM · ${hostOf(llm)}`, cloud: gemini },
     { label: 'Enregistrements et réglages', dest: 'Ce navigateur uniquement', cloud: false }
@@ -871,7 +871,7 @@ async function startRecording() {
     visualizeWaveform();
 
     // Transcription en direct (brouillon) si activée
-    if (window.VoxLive) VoxLive.start();
+    if (window.VoxLive) VoxLive.start(recordStream);
 
   } catch (err) {
     console.error('Erreur accès micro:', err);

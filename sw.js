@@ -47,7 +47,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;            // IA, Gemini, Confluence direct : jamais interceptés
   const scope = new URL(self.registration.scope);
   const path = url.pathname.slice(scope.pathname.length);
-  if (path.startsWith('confluence/') || path === 'healthz') return; // relais Confluence et sonde : réseau uniquement
+  if (path.startsWith('confluence/') || path.startsWith('live-gemini/') || path === 'healthz') return; // relais Confluence, Gemini Live et sonde : réseau uniquement
 
   if (NETWORK_FIRST.includes(path)) {
     event.respondWith(fetch(req).then(res => {

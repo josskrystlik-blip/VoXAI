@@ -1,10 +1,30 @@
+const http = require('http');
 const express = require('express');
 const path = require('path');
+const { WebSocketServer } = require('ws');
+const { GoogleGenAI, Modality } = require('@google/genai');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const ROOT = __dirname;
+const MAX_PCM_MSG_BYTES = 512 * 1024;
+const LANG_RE = /^[a-z]{2}(?:-[A-Z]{2})?$/;
+
+function isCloudDisabled() {
+  return ['1', 'true', 'yes', 'oui'].includes(
+    String(process.env.VOXAI_DISABLE_CLOUD || 'false').toLowerCase()
+  );
+}
+
+// Client Gemini Live (v1beta requis avec @google/genai >= 3.0.0)
+const liveAi = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    })
+  : null;
 
 const PUBLIC_FILES = new Set([
   'index.html',
@@ -68,9 +88,7 @@ app.get('/voxai-defaults.json', (_req, res) => {
     if (value) config[key] = value;
   }
 
-  const disableCloud = ['1', 'true', 'yes', 'oui'].includes(
-    String(process.env.VOXAI_DISABLE_CLOUD || 'false').toLowerCase()
-  );
+  const disableCloud = isCloudDisabled();
 
   res.setHeader('Cache-Control', 'no-store');
   res.json({ config, policy: { disable_cloud: disableCloud } });
@@ -79,6 +97,17 @@ app.get('/voxai-defaults.json', (_req, res) => {
 app.get('/confluence-proxy.json', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ enabled: false });
+});
+
+app.get('/live-gemini/status', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (isCloudDisabled()) {
+    return res.json({ available: false, reason: 'cloud_disabled' });
+  }
+  if (!liveAi) {
+    return res.json({ available: false, reason: 'no_server_key' });
+  }
+  return res.json({ available: true, model: 'gemini-3.5-transcribe-live' });
 });
 
 // Block dotfiles
@@ -131,6 +160,164 @@ app.use((_req, res) => {
   res.status(404).type('text/plain').send('Not Found');
 });
 
-app.listen(PORT, HOST, () => {
+const server = http.createServer(app);
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PCM_MSG_BYTES });
+
+function isAllowedOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+server.on('upgrade', (req, socket, head) => {
+  let pathname = '';
+  try {
+    pathname = new URL(req.url, `http://${req.headers.host || 'localhost'}`).pathname;
+  } catch {
+    socket.destroy();
+    return;
+  }
+  if (pathname !== '/live-gemini') {
+    socket.destroy();
+    return;
+  }
+  if (!isAllowedOrigin(req)) {
+    socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit('connection', ws, req);
+  });
+});
+
+wss.on('connection', async (clientWs, req) => {
+  const sendJson = (obj) => {
+    if (clientWs.readyState === 1) {
+      clientWs.send(JSON.stringify(obj));
+    }
+  };
+
+  if (isCloudDisabled()) {
+    sendJson({ error: 'Désactivée par votre administrateur (mode 100 % interne).' });
+    clientWs.close(1008, 'cloud_disabled');
+    return;
+  }
+  if (!liveAi) {
+    sendJson({ error: 'Transcription Gemini Live indisponible : aucune clé GEMINI_API_KEY côté serveur.' });
+    clientWs.close(1011, 'no_server_key');
+    return;
+  }
+
+  let langParam = '';
+  try {
+    const u = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const candidate = (u.searchParams.get('lang') || '').trim();
+    if (LANG_RE.test(candidate)) langParam = candidate;
+  } catch {
+    langParam = '';
+  }
+
+  let session = null;
+  let closed = false;
+  let sessionReady = false;
+  const closeUpstream = () => {
+    if (session) {
+      try { session.close(); } catch { /* déjà fermé */ }
+      session = null;
+    }
+  };
+
+  clientWs.on('close', () => {
+    closed = true;
+    closeUpstream();
+  });
+
+  clientWs.on('error', () => {
+    closed = true;
+    closeUpstream();
+  });
+
+  try {
+    session = await liveAi.live.connect({
+      model: 'gemini-3.5-transcribe-live',
+      config: {
+        responseModalities: [Modality.TEXT],
+        inputAudioTranscription: {
+          languageCodes: langParam ? [langParam] : [],
+        },
+      },
+      callbacks: {
+        onmessage: (message) => {
+          const content = message && message.serverContent;
+          if (!content) return;
+          if (content.interimInputTranscription && content.interimInputTranscription.text) {
+            sendJson({ interimTranscript: content.interimInputTranscription.text });
+          }
+          if (content.inputTranscription && content.inputTranscription.text) {
+            sendJson({ transcript: content.inputTranscription.text });
+          }
+        },
+        onerror: (err) => {
+          const msg = (err && (err.message || String(err))) || 'Erreur Gemini Live.';
+          sendJson({ error: msg });
+        },
+        onclose: (event) => {
+          if (!closed && clientWs.readyState === 1) {
+            const code = event && event.code ? event.code : '';
+            const reason = event && event.reason ? String(event.reason) : '';
+            if (!sessionReady || (code && code !== 1000)) {
+              const detail = [code, reason].filter(Boolean).join(' — ');
+              sendJson({ error: detail ? `Session Gemini Live fermée (${detail}).` : 'Session Gemini Live fermée avant le démarrage.' });
+            }
+            clientWs.close(1000, 'upstream_closed');
+          }
+        },
+      },
+    });
+    if (closed) {
+      closeUpstream();
+      return;
+    }
+    sessionReady = true;
+    sendJson({ ready: true, model: 'gemini-3.5-transcribe-live', lang: langParam || 'auto' });
+  } catch (err) {
+    const msg = (err && err.message) || 'Connexion à Gemini Live impossible.';
+    sendJson({ error: msg });
+    clientWs.close(1011, 'connect_failed');
+    return;
+  }
+
+  clientWs.on('message', (raw) => {
+    if (!session || closed) return;
+    let payload;
+    try {
+      payload = JSON.parse(raw.toString('utf8'));
+    } catch {
+      return;
+    }
+    if (payload && payload.type === 'stop') {
+      closed = true;
+      closeUpstream();
+      if (clientWs.readyState === 1) clientWs.close(1000, 'stopped');
+      return;
+    }
+    if (payload && typeof payload.audio === 'string' && payload.audio.length > 0 && payload.audio.length <= MAX_PCM_MSG_BYTES) {
+      try {
+        session.sendRealtimeInput({
+          audio: { data: payload.audio, mimeType: 'audio/pcm;rate=16000' },
+        });
+      } catch (err) {
+        sendJson({ error: (err && err.message) || 'Erreur d’envoi audio.' });
+      }
+    }
+  });
+});
+
+server.listen(PORT, HOST, () => {
   console.log(`VoxAI listening on http://${HOST}:${PORT}`);
 });
