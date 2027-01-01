@@ -1,0 +1,3 @@
+Extracteur PDF du navigateur (hors CDN), copié par « npm run build:pdf ».
+
+- pdfjs-dist 6.5.438 : licence Apache-2.0 (voir LICENSE-pdfjs.txt)

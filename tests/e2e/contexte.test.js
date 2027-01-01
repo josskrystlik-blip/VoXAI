@@ -48,6 +48,7 @@ const SUMMARY = (executive) => ({ title: 'Revue', summary: { executive, executiv
     assert(/du point de vue de « Globex »/.test(p), 'point de vue de l’organisation absent');
     assert(await page.inputValue('#detailContextInput') === CONTEXT, 'contexte non affiché dans la fiche');
     // Modification dans la fiche, puis relance : le nouveau texte est utilisé
+    if (await page.isHidden('#detailContextPanel')) await page.click('#detailContextToggle');
     await page.fill('#detailContextInput', 'Acme : Alice. Globex : Claire.');
     await page.dispatchEvent('#detailContextInput', 'change');
     await page.waitForFunction(() => state.activeRecording.context === 'Acme : Alice. Globex : Claire.');

@@ -9,7 +9,7 @@
 'use strict';
 
 const fs = require('fs');
-const { AUDIO, startServer, createRunner, assert, launchBrowser, gemini, llmServer, openApp, importAudio, downloadText } = require('./lib');
+const { AUDIO, startServer, createRunner, assert, launchBrowser, gemini, llmServer, whisperServer, openApp, importAudio, downloadText } = require('./lib');
 
 const CONFIG = { provider: 'gemini', gemini_api_key: 'cle-test' };
 const wav = fs.readFileSync(AUDIO);
@@ -122,7 +122,7 @@ async function createSeries(page, name) {
     assert(await page.$$eval('#detailRefFilesList .ref-file-del', els => els.length) === 0, 'fichier hérité non supprimable depuis la réunion');
 
     // Onglet Assistant de la réunion : le prompt contient l'extrait + pastille cliquable
-    await page.click('.tab-btn[data-tab="chat"]');
+    await page.click('#tabChatBtn');
     await page.fill('#chatInput', 'Quel est le seuil de validation ?');
     await page.click('#chatSendBtn');
     await page.waitForSelector('.ref-cite-pill', { timeout: 15000 });
@@ -133,6 +133,7 @@ async function createSeries(page, name) {
     // Clic sur la pastille → modale d'aperçu sécurisée
     await page.click('.ref-cite-pill');
     await page.waitForSelector('#refPreviewModal:not(.hidden)');
+    await page.waitForFunction(() => !/Chargement/.test(document.querySelector('#refPreviewBody').textContent));
     const bodyText = await page.textContent('#refPreviewBody');
     assert(bodyText.includes('42 jours ouvrables'), `aperçu : ${bodyText}`);
     await page.click('#refPreviewClose');
@@ -158,22 +159,23 @@ async function createSeries(page, name) {
 
   await t.scenario('Sauvegarde .voxai avec/sans fichiers de référence et mode sur site', async () => {
     const llm = llmServer({ reply: () => 'Réponse sur site.' });
+    const whisper = whisperServer();
     const onPremConfig = {
-      provider: 'on_prem',
-      on_prem_llm_url: 'http://llm.local/v1',
-      on_prem_llm_model: 'gpt-oss-120b',
-      local_stt_mode: 'whisper',
+      provider: 'local',
+      local_llm_url: 'http://llm.local/v1',
+      local_llm_model: 'gpt-oss-120b',
       on_prem_stt_url: 'http://whisper.local/v1'
     };
-    const { context, page } = await openApp(browser, base, { servers: { 'llm.local': llm.handler }, config: onPremConfig });
-    const rec = await page.evaluate(async () => {
-      const r = await fetch('/api/recordings', { method: 'POST', body: JSON.stringify({ title: 'Test Backup', duration: 10 }) }).then(x => x.json());
+    const { context, page } = await openApp(browser, base, { servers: { 'llm.local': llm.handler, 'whisper.local': whisper.handler }, config: onPremConfig });
+    const rec = await importAudio(page, audio('backup.wav'));
+    assert(rec.status === 'completed', `analyse sur site : ${rec.status}`);
+    await page.evaluate(async (id) => {
       await fetch('/api/ref-files', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           owner_type: 'recording',
-          owner_id: r.id,
+          owner_id: id,
           name: 'memo-interne.txt',
           ext: 'txt',
           file_size: 48,
@@ -182,12 +184,11 @@ async function createSeries(page, name) {
           chunks: [{ index: 0, page: null, text: 'Code secret interne : ZETA-99.' }]
         })
       });
-      return r;
-    });
+    }, rec.id);
 
     // Mode sur site : le LLM d'entreprise reçoit bien l'extrait
     await page.evaluate(id => fetch(`/api/recordings/${id}/chat`, { method: 'POST', body: JSON.stringify({ message: 'Quel est le code interne ?' }) }).then(r => r.json()), rec.id);
-    const llmCall = llm.calls.find(c => c.path.endsWith('/chat/completions'));
+    const llmCall = llm.calls.filter(c => c.path.endsWith('/chat/completions')).pop();
     assert(llmCall && JSON.stringify(llmCall.body).includes('ZETA-99'), 'LLM sur site reçoit les extraits');
 
     // Export AVEC fichiers de référence (coché par défaut)

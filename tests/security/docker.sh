@@ -112,6 +112,14 @@ else
   ko "100 % interne : le conteneur ne démarre pas"
 fi
 
+# --- Mode 100 % interne sans LLM déclaré (IA sur l'appareil) : connexions limitées à l'application ---
+if run vx-sec-ondevice 18085 -e VOXAI_DISABLE_CLOUD=true; then
+  CSP4="$(curl -sI "http://127.0.0.1:18085/" | grep -i '^content-security-policy:')"
+  check "100 % interne sans LLM : connect-src limité à l'application" 'grep -q "connect-src '"'"'self'"'"';" <<<"$CSP4"'
+else
+  ko "100 % interne sans LLM : le conteneur ne démarre pas"
+fi
+
 # --- Proxy Confluence -------------------------------------------------------
 cat > /tmp/voxai-upstream.py <<'PY'
 import json, sys
