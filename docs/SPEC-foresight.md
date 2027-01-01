@@ -1,19 +1,20 @@
 # Spec — Évolutions inspirées de Google AI Edge Foresight
 
-*Brouillon du 24 décembre 2026. Base : la description de Foresight fournie par l'utilisateur (deux fonctions : « Be completely present » et « Answers when it matters »). La page officielle n'est pas accessible depuis la session ; **aucune spécification technique de Foresight n'a été lue** (API, formats, plateformes, limites). Ce document spécifie donc des fonctions pour VoxAI, pas une compatibilité avec Foresight.*
+*Mis à jour le 1 janvier 2027 (VoxAI v1.21.0). Base : la description de Foresight et les arbitrages de périmètre validés pour VoxAI.*
 
 ## 1. Ce que décrit Foresight
-1. **Être pleinement présent** : l'outil écoute en arrière-plan ; l'utilisateur griffonne quelques puces abrégées, et Foresight les **enrichit en notes rédigées à partir de la transcription**, instantanément.
-2. **Des réponses au bon moment** : l'outil apprend le contexte de travail, s'appuie sur **les fichiers** de l'utilisateur pour répondre aux questions, par **chat** ou par **assistance en direct** (réponses automatiques), pour réduire la préparation et les « on en reparle ».
+1. **Être pleinement présent** : l'outil écoute en arrière-plan ; l'utilisateur griffonne quelques puces abrégées, et Foresight les **enrichit en notes rédigées à partir de la transcription**.
+2. **Des réponses au bon moment** : l'outil s'appuie sur **les fichiers** de l'utilisateur pour répondre aux questions par **chat** (avec citations cliquables) pour réduire la préparation et les « on en reparle ».
 
-## 2. Où en est VoxAI
-| Besoin | Aujourd'hui dans VoxAI | Écart |
+## 2. Où en est VoxAI (v1.21.0)
+| Besoin | Aujourd'hui dans VoxAI | État |
 |---|---|---|
-| Prendre peu de notes pendant la réunion | Aucun bloc-notes pendant l'enregistrement ; seul un champ « Contexte de la réunion » avant l'analyse | **Absent** |
-| Notes rédigées à partir de la transcription | Synthèse automatique de toute la réunion | Pas de notes *guidées par les puces de l'utilisateur* |
-| Répondre aux questions avec le contexte de travail | Assistant IA sur **toutes les réunions** (transcriptions, synthèses, actions) | Pas de **fichiers** de l'utilisateur (documents, présentations) |
-| Assistance en direct | Transcription en direct (brouillon du navigateur) ; aucune réponse automatique | **Absent** |
-| Confidentialité | Données dans le navigateur ; modèles sur l'appareil en cours (lots 1-2) | Atout à conserver |
+| Prendre peu de notes pendant la réunion | Bloc-notes « Mes notes » sous l'enregistreur, brouillon local protégé (`v1.18.0`) | **Livré** |
+| Notes rédigées à partir de la transcription | Enrichissement guidé par les puces avec contrôle déterministe des noms propres et nombres (`v1.18.0`) | **Livré** |
+| Répondre aux questions avec le contexte de travail | Assistant IA global et par réunion + **fichiers de référence locaux** (`.txt/.md/.csv/.json/.pdf` texte) par série et par réunion, recherche locale BM25, citations cliquables (`v1.21.0`) | **Livré** |
+| Modèles sur l'appareil (hors ligne) | Transcription Whisper (`v1.19.0`) et synthèse quantifiée 4 bits (`v1.20.0`) via WebGPU/WASM | **Livré** |
+| Embeddings sémantiques (`EmbeddingGemma`), `.docx/.xlsx/OCR`, injection dans la synthèse automatique, assistance en direct pendant la parole, connecteurs Drive/agenda | Non retenus dans le lot actuel | **Hors périmètre / P2** |
+| Confidentialité | Données dans le navigateur (IndexedDB `v3`) ; fichiers de référence soumis au mode configuré (sur site ou Cloud), affichés dans « 🛡️ Où partent vos données » | **Livré** |
 
 ## 3. Problème
 Pendant une réunion, l'utilisateur doit choisir entre suivre la discussion et noter. VoxAI produit ensuite un compte rendu complet, mais il n'est pas orienté par ce que **l'utilisateur** juge important, et il ignore les documents de travail qui permettraient de répondre ou de préciser (chiffres, noms, références).

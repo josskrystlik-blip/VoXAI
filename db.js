@@ -11,7 +11,7 @@
 
   const DB_NAME = 'voxai';
   const GLOBAL_CHAT = '__assistant_global__'; // historique de l'assistant global dans le magasin « chat »
-  const DB_VERSION = 2; // v2 : séries de réunions
+  const DB_VERSION = 3; // v2 : séries de réunions, v3 : fichiers de référence locaux
 
   const DEFAULT_CONFIG = {
     provider: 'gemini',
@@ -68,6 +68,12 @@
         if (!db.objectStoreNames.contains('chat')) {
           const s = db.createObjectStore('chat', { keyPath: 'id', autoIncrement: true });
           s.createIndex('recording_id', 'recording_id');
+        }
+        if (!db.objectStoreNames.contains('ref_files')) {
+          const s = db.createObjectStore('ref_files', { keyPath: 'id' });
+          s.createIndex('owner_key', 'owner_key');
+          s.createIndex('owner_id', 'owner_id');
+          s.createIndex('owner_type', 'owner_type');
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -1333,7 +1339,184 @@ Pour une question sur « la dernière fois » ou sur l'historique, appuie-toi su
 `;
   }
 
+  // ============================================================================
+  // Fichiers de référence locaux (BM25 sans accents, budget plafonné)
+  // ============================================================================
+  const REF_MAX_FILES = 50;
+  const REF_MAX_BYTES = 10 * 1024 * 1024;
+  const REF_MAX_CHARS = 500000;
+  const REF_PROMPT_BUDGET = 16000;
+  const REF_STOPWORDS = new Set([
+    'le','la','les','un','une','des','du','de','d','et','ou','est','sont','a','au','aux','en','pour','par',
+    'sur','dans','avec','sans','ce','cet','cette','ces','qui','que','quoi','dont','ou','ne','pas','plus',
+    'il','elle','ils','elles','nous','vous','je','tu','on','se','sa','son','ses','leur','leurs','mon','ton',
+    'ma','ta','mes','tes','nos','vos','the','and','for','with','from','that','this','are','was','were','have',
+    'has','had','not','but','you','your','our','can','will','about','what','which','when','where','how'
+  ]);
+
+  function refTokens(text) {
+    return String(text || '')
+      .toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .split(/[^a-z0-9]+/)
+      .filter(t => t.length >= 2 && !REF_STOPWORDS.has(t));
+  }
+
+  function sanitizeRefFile(raw, keepId) {
+    if (!raw || typeof raw !== 'object') return null;
+    const ownerType = raw.owner_type === 'series' ? 'series' : raw.owner_type === 'recording' ? 'recording' : '';
+    const ownerId = str(raw.owner_id, 100);
+    if (!ownerType || !ID_RE.test(ownerId)) return null;
+    const name = str(raw.name, 200).trim().replace(/[[\]\r\n]/g, ' ');
+    if (!name) return null;
+    const allowedExt = new Set(['txt', 'md', 'csv', 'json', 'pdf']);
+    const rawExt = str(raw.ext || name.split('.').pop(), 10).toLowerCase();
+    const ext = allowedExt.has(rawExt) ? rawExt : 'txt';
+    const fileSize = Math.max(0, Math.min(REF_MAX_BYTES, parseInt(raw.file_size, 10) || 0));
+    const pageCount = Math.max(0, Math.min(5000, parseInt(raw.page_count, 10) || 0));
+    let totalChars = 0;
+    const chunks = [];
+    for (const c of (Array.isArray(raw.chunks) ? raw.chunks : []).slice(0, 2000)) {
+      if (!c || typeof c !== 'object') continue;
+      const text = str(c.text, 5000).trim();
+      if (!text) continue;
+      if (totalChars + text.length > REF_MAX_CHARS) break;
+      totalChars += text.length;
+      const page = c.page != null && Number.isInteger(Number(c.page)) && Number(c.page) >= 1 ? Number(c.page) : null;
+      chunks.push({ index: chunks.length, page, text });
+    }
+    if (!chunks.length) return null;
+    const id = keepId && ID_RE.test(String(raw.id || ''))
+      ? String(raw.id)
+      : `ref_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    return {
+      id,
+      owner_type: ownerType,
+      owner_id: ownerId,
+      owner_key: `${ownerType}:${ownerId}`,
+      name,
+      ext,
+      file_size: fileSize,
+      page_count: pageCount || (ext === 'pdf' ? Math.max(...chunks.map(c => c.page || 1)) : 1),
+      char_count: totalChars,
+      chunks,
+      created_at: str(raw.created_at, 40) || new Date().toISOString()
+    };
+  }
+
+  function refFileMeta(f) {
+    const { chunks, ...meta } = f;
+    return { ...meta, chunk_count: Array.isArray(chunks) ? chunks.length : 0 };
+  }
+
+  async function refFilesForScope(recId, seriesId, allIfEmptyScope = false) {
+    const results = [];
+    const seen = new Set();
+    const push = (list) => {
+      for (const f of list) {
+        if (!seen.has(f.id)) { seen.add(f.id); results.push(f); }
+      }
+    };
+    if (recId && ID_RE.test(recId)) push(await store.byIndex('ref_files', 'owner_key', `recording:${recId}`));
+    if (seriesId && ID_RE.test(seriesId)) push(await store.byIndex('ref_files', 'owner_key', `series:${seriesId}`));
+    if (!recId && !seriesId && allIfEmptyScope) push(await store.all('ref_files'));
+    return results.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
+  }
+
+  function selectRefExcerpts(refFiles, query, budget = REF_PROMPT_BUDGET) {
+    if (!refFiles.length) return [];
+    const docs = [];
+    let totalLen = 0;
+    for (const f of refFiles) {
+      for (const c of (f.chunks || [])) {
+        totalLen += c.text.length + 60;
+        docs.push({
+          file_id: f.id,
+          name: f.name,
+          ext: f.ext,
+          owner_type: f.owner_type,
+          page: c.page,
+          index: c.index,
+          text: c.text
+        });
+      }
+    }
+    if (!docs.length) return [];
+    if (totalLen <= budget) return docs;
+
+    const qTokens = Array.from(new Set(refTokens(query)));
+    if (!qTokens.length) {
+      // Pas de mots-clés discriminants : débuts de chaque document dans la limite du budget
+      const out = [];
+      let used = 0;
+      for (const d of docs) {
+        if (used + d.text.length + 60 > budget) continue;
+        out.push(d); used += d.text.length + 60;
+      }
+      return out;
+    }
+
+    const tokenLists = docs.map(d => refTokens(`${d.name} ${d.text}`));
+    const avgLen = tokenLists.reduce((s, l) => s + l.length, 0) / tokenLists.length || 1;
+    const df = new Map();
+    for (const qt of qTokens) {
+      let count = 0;
+      for (const tl of tokenLists) if (tl.includes(qt)) count++;
+      df.set(qt, count);
+    }
+    const N = docs.length;
+    const k1 = 1.2, b = 0.75;
+    const scored = docs.map((d, i) => {
+      const tl = tokenLists[i];
+      const freq = new Map();
+      for (const t of tl) freq.set(t, (freq.get(t) || 0) + 1);
+      let score = 0;
+      for (const qt of qTokens) {
+        const f = freq.get(qt) || 0;
+        if (!f) continue;
+        const n = df.get(qt) || 0;
+        const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5));
+        score += idf * ((f * (k1 + 1)) / (f + k1 * (1 - b + b * (tl.length / avgLen))));
+      }
+      return { d, score, order: i };
+    });
+    scored.sort((a, b) => (b.score - a.score) || (a.order - b.order));
+    const chosen = [];
+    let used = 0;
+    for (const item of scored) {
+      if (item.score <= 0 && chosen.length > 0) break;
+      const cost = item.d.text.length + 60;
+      if (used + cost > budget) continue;
+      chosen.push(item);
+      used += cost;
+    }
+    return chosen.sort((a, b) => a.order - b.order).map(x => x.d);
+  }
+
+  function formatRefFilesBlock(excerpts, fileList) {
+    if (!excerpts.length) return '';
+    const listSummary = fileList.map(f => `${f.name} (${f.owner_type === 'series' ? 'série' : 'réunion'})`).join(', ');
+    const body = excerpts.map(e => {
+      const loc = e.page ? `[📄 ${e.name}, p. ${e.page}]` : `[📄 ${e.name}]`;
+      return `${loc}\n${e.text}`;
+    }).join('\n\n---\n\n');
+    return `
+=== FICHIERS DE RÉFÉRENCE LOCAUX (${listSummary}) ===
+${body}
+
+Règle de citation des fichiers : quand une information provient d'un fichier ci-dessus, cite la source entre crochets sous la forme exacte [📄 <nom_du_fichier>, p. <numéro>] (ou [📄 <nom_du_fichier>] s'il n'y a pas de numéro de page). Distingue clairement ce qui vient de la réunion et ce qui vient des fichiers de référence.
+`;
+  }
+
+  async function refFilesPromptBlock(recId, seriesId, userMsg, allIfEmptyScope = false) {
+    const files = await refFilesForScope(recId, seriesId, allIfEmptyScope);
+    if (!files.length) return '';
+    const excerpts = selectRefExcerpts(files, userMsg, REF_PROMPT_BUDGET);
+    return formatRefFilesBlock(excerpts, files);
+  }
+
   async function chatWithRecording(userMsg, rec, history, cfg) {
+    const refBlock = await refFilesPromptBlock(rec.id, rec.series_id, userMsg, false);
     const system = `Tu es l'assistant personnel de ce dictaphone.
 L'utilisateur te pose des questions à propos de cet enregistrement vocal (identifiant : ${rec.id}, titre : « ${rec.title} »).
 
@@ -1342,8 +1525,8 @@ ${rec.transcription ? JSON.stringify(rec.transcription) : ''}
 
 === SYNTHÈSE DE L'ENREGISTREMENT ===
 ${rec.summary ? JSON.stringify(rec.summary) : ''}
-${await seriesHistoryBlock(rec)}
-Réponds de manière précise, concise et serviable en te basant sur ce qui a été dit. Si l'information ne figure pas dans l'enregistrement, mentionne-le poliment.${CHAT_LANG}
+${await seriesHistoryBlock(rec)}${refBlock}
+Réponds de manière précise, concise et serviable en te basant sur ce qui a été dit${refBlock ? ' et, si utile, sur les fichiers de référence ci-dessus' : ''}. Si l'information ne figure pas dans l'enregistrement${refBlock ? ' ni dans les fichiers' : ''}, mentionne-le poliment.${CHAT_LANG}
 
 ${EMAIL_RULE}
 
@@ -1386,6 +1569,7 @@ ${EDIT_RULE}`;
 
   async function chatGlobal(userMsg, history, cfg, focusId) {
     const { list, focus, focusText, focusSeries } = await globalContext(focusId);
+    const refBlock = await refFilesPromptBlock(focus ? focus.id : null, focusSeries ? focusSeries.id : null, userMsg, !focus);
     const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const system = `Tu es l'assistant IA de VoxAI, le dictaphone intelligent de l'utilisateur. Tu as accès à l'ensemble de ses réunions et notes vocales enregistrées. Nous sommes le ${today}.
 
@@ -1394,8 +1578,8 @@ ${JSON.stringify(list)}
 ${focusSeries ? seriesAssistantHint(focusSeries, focus) : ''}${focus ? `
 === ENREGISTREMENT ACTUELLEMENT OUVERT : « ${focus.title} » (identifiant ${focus.id}) — transcription, segments numérotés à partir de 1 ===
 ${focusText}
-` : ''}
-Réponds de manière précise et concise en t'appuyant uniquement sur ces enregistrements. Quand tu cites une réunion, indique son titre et sa date. Si l'information n'y figure pas, dis-le simplement. Tu peux faire des synthèses transversales (actions en cours, décisions sur un sujet, suivi d'un projet…).
+` : ''}${refBlock}
+Réponds de manière précise et concise en t'appuyant uniquement sur ces enregistrements${refBlock ? ' et les fichiers de référence ci-dessus' : ''}. Quand tu cites une réunion, indique son titre et sa date. Si l'information n'y figure pas, dis-le simplement. Tu peux faire des synthèses transversales (actions en cours, décisions sur un sujet, suivi d'un projet…).
 
 ${EMAIL_RULE}
 
@@ -1937,14 +2121,19 @@ ${EDIT_RULE}${CHAT_LANG}`;
       const existing = await store.get('series', seg[2]);
       if (!existing) return json(404, { error: 'Série introuvable' });
       if (method === 'DELETE') {
-        await tx(['series', 'recordings'], 'readwrite', async t => {
+        let deletedRefs = 0;
+        await tx(['series', 'recordings', 'ref_files'], 'readwrite', async t => {
           t.objectStore('series').delete(existing.id);
           const recs = t.objectStore('recordings');
           for (const r of await reqP(recs.getAll())) {
             if (r.series_id === existing.id) recs.put({ ...r, series_id: null });
           }
+          const refs = t.objectStore('ref_files');
+          const refKeys = await reqP(refs.index('owner_key').getAllKeys(`series:${existing.id}`));
+          deletedRefs = refKeys.length;
+          for (const k of refKeys) refs.delete(k);
         });
-        return json(200, { success: true });
+        return json(200, { success: true, deleted_ref_files: deletedRefs });
       }
       if (method === 'POST') {
         const data = await req.json().catch(() => ({}));
@@ -1954,6 +2143,67 @@ ${EDIT_RULE}${CHAT_LANG}`;
         return json(200, series);
       }
       return json(200, existing);
+    }
+
+    // Fichiers de référence locaux (par série ou par réunion)
+    if (path === '/api/ref-files/excerpt' && method === 'GET') {
+      const name = String(query.get('name') || '').trim().toLowerCase();
+      const page = query.get('page') ? parseInt(query.get('page'), 10) : null;
+      const recId = String(query.get('recording_id') || '');
+      const seriesId = String(query.get('series_id') || '');
+      const hintQuery = String(query.get('q') || '');
+      let scope = await refFilesForScope(recId || null, seriesId || null, true);
+      let file = scope.find(f => f.name.toLowerCase() === name)
+        || scope.find(f => f.name.toLowerCase().includes(name) || name.includes(f.name.toLowerCase()));
+      if (!file) {
+        scope = await store.all('ref_files');
+        file = scope.find(f => f.name.toLowerCase() === name)
+          || scope.find(f => f.name.toLowerCase().includes(name) || name.includes(f.name.toLowerCase()));
+      }
+      if (!file) return json(404, { error: 'Fichier introuvable' });
+      const chunks = Array.isArray(file.chunks) ? file.chunks : [];
+      let matched = page ? chunks.filter(c => c.page === page) : [];
+      if (!matched.length && hintQuery) {
+        matched = selectRefExcerpts([file], hintQuery, 3000);
+      }
+      if (!matched.length) matched = chunks.slice(0, 2);
+      return json(200, {
+        ...refFileMeta(file),
+        page: page || (matched[0] && matched[0].page) || null,
+        excerpt: matched.map(c => c.text).join('\n\n')
+      });
+    }
+    if (path === '/api/ref-files' && method === 'GET') {
+      const ownerType = String(query.get('owner_type') || '');
+      const ownerId = String(query.get('owner_id') || '');
+      const includeSeries = query.get('include_series') === '1';
+      let list = [];
+      if (ownerType === 'recording' && ownerId) {
+        const rec = includeSeries ? await store.get('recordings', ownerId) : null;
+        list = await refFilesForScope(ownerId, rec ? rec.series_id : null, false);
+      } else if (ownerType === 'series' && ownerId) {
+        list = await refFilesForScope(null, ownerId, false);
+      } else {
+        list = (await store.all('ref_files')).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
+      }
+      return json(200, list.map(refFileMeta));
+    }
+    if (path === '/api/ref-files' && method === 'POST') {
+      const raw = await req.json().catch(() => null);
+      const ref = sanitizeRefFile(raw, false);
+      if (!ref) return json(400, { error: 'Fichier invalide ou vide.' });
+      const existing = await store.byIndex('ref_files', 'owner_key', ref.owner_key);
+      if (existing.length >= REF_MAX_FILES) {
+        return json(400, { error: `Limite atteinte (${REF_MAX_FILES} fichiers max).` });
+      }
+      await store.put('ref_files', ref);
+      return json(201, refFileMeta(ref));
+    }
+    if (seg[0] === 'api' && seg[1] === 'ref-files' && seg[2] && method === 'DELETE') {
+      const existing = await store.get('ref_files', seg[2]);
+      if (!existing) return json(404, { error: 'Fichier introuvable' });
+      await tx(['ref_files'], 'readwrite', t => { t.objectStore('ref_files').delete(existing.id); });
+      return json(200, { success: true });
     }
 
     if (path === '/api/recordings' && method === 'GET') {
@@ -2244,7 +2494,7 @@ ${EDIT_RULE}${CHAT_LANG}`;
       }
 
       if (method === 'DELETE') {
-        await tx(['recordings', 'files', 'chat'], 'readwrite', async t => {
+        await tx(['recordings', 'files', 'chat', 'ref_files'], 'readwrite', async t => {
           const files = t.objectStore('files');
           const recs = t.objectStore('recordings');
           if (action === 'files' && seg[4]) {
@@ -2268,6 +2518,8 @@ ${EDIT_RULE}${CHAT_LANG}`;
           const [gKeys, gRows] = await Promise.all([reqP(gIndex.getAllKeys(GLOBAL_CHAT)), reqP(gIndex.getAll(GLOBAL_CHAT))]);
           gKeys.forEach((key, i) => { if (gRows[i].focus_id === recId) chat.delete(key); });
           recs.delete(recId);
+          const refs = t.objectStore('ref_files');
+          for (const key of await reqP(refs.index('owner_key').getAllKeys(`recording:${recId}`))) refs.delete(key);
         });
         return json(200, { success: true });
       }
@@ -2329,8 +2581,15 @@ ${EDIT_RULE}${CHAT_LANG}`;
 
   const BACKUP_MAGIC = 'VOXAI-BACKUP 1';
 
-  async function exportBackup() {
-    const [recordings, files, chat, series] = await Promise.all([store.all('recordings'), store.all('files'), store.all('chat'), store.all('series')]);
+  async function exportBackup(opts = {}) {
+    const includeRefFiles = opts.includeRefFiles !== false;
+    const [recordings, files, chat, series, refFiles] = await Promise.all([
+      store.all('recordings'),
+      store.all('files'),
+      store.all('chat'),
+      store.all('series'),
+      includeRefFiles ? store.all('ref_files') : Promise.resolve([])
+    ]);
     let offset = 0;
     const fileEntries = files.map(({ blob, id, ...meta }) => {
       const entry = { ...meta, offset, size: blob.size, type: blob.type };
@@ -2339,12 +2598,13 @@ ${EDIT_RULE}${CHAT_LANG}`;
     });
     const manifest = JSON.stringify({
       app: 'VoxAI', version: 1, exported_at: new Date().toISOString(),
-      recordings, files: fileEntries, chat: chat.map(({ id, ...m }) => m), series
+      recordings, files: fileEntries, chat: chat.map(({ id, ...m }) => m), series,
+      ...(includeRefFiles ? { ref_files: refFiles } : {})
     });
     const manifestBytes = new TextEncoder().encode(manifest);
     const blob = new Blob([`${BACKUP_MAGIC}\n${manifestBytes.length}\n`, manifestBytes, ...files.map(f => f.blob)],
       { type: 'application/octet-stream' });
-    return { blob, recordings: recordings.length, files: files.length };
+    return { blob, recordings: recordings.length, files: files.length, ref_files: refFiles.length };
   }
 
   async function importBackup(file) {
@@ -2368,10 +2628,16 @@ ${EDIT_RULE}${CHAT_LANG}`;
       .filter(r => r && !existing.has(r.id));
     const ids = new Set(toImport.map(r => r.id));
 
+    const existingRefs = new Set((await store.all('ref_files')).map(r => r.id));
     const knownSeries = new Set([...existingSeries, ...seriesToImport.map(s => s.id)]);
-    await tx(['recordings', 'files', 'chat', 'series'], 'readwrite', async t => {
+    const knownRecs = new Set([...existing, ...toImport.map(r => r.id)]);
+    const refsToImport = (Array.isArray(manifest.ref_files) ? manifest.ref_files : [])
+      .map(rf => sanitizeRefFile(rf, true))
+      .filter(rf => rf && !existingRefs.has(rf.id) && (rf.owner_type === 'series' ? knownSeries.has(rf.owner_id) : knownRecs.has(rf.owner_id)));
+    await tx(['recordings', 'files', 'chat', 'series', 'ref_files'], 'readwrite', async t => {
       for (const s of seriesToImport) t.objectStore('series').put(s);
       for (const rec of toImport) t.objectStore('recordings').put(knownSeries.has(rec.series_id) ? rec : { ...rec, series_id: null });
+      for (const rf of refsToImport) t.objectStore('ref_files').put(rf);
       for (const f of Array.isArray(manifest.files) ? manifest.files : []) {
         if (!f || !ids.has(f.recording_id)) continue;
         const filename = str(f.filename, 300);
@@ -2392,7 +2658,7 @@ ${EDIT_RULE}${CHAT_LANG}`;
       }
     });
     const total = Array.isArray(manifest.recordings) ? manifest.recordings.length : 0;
-    return { imported: toImport.length, skipped: total - toImport.length };
+    return { imported: toImport.length, skipped: total - toImport.length, ref_files_imported: refsToImport.length };
   }
 
   const blobUrls = new Map();

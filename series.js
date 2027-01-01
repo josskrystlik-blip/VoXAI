@@ -180,6 +180,7 @@
     $('seriesFormStatus').textContent = '';
     renderParent();
     renderList();
+    if (window.VoxRefFiles) VoxRefFiles.refreshSeriesPanel(series ? series.id : null);
     $('seriesForm').classList.remove('hidden');
     $('seriesName').focus();
   }
@@ -220,7 +221,11 @@
 
   async function remove() {
     if (!S.editing || !S.editing.id) return;
-    if (!confirm(`Supprimer la série « ${S.editing.name} » ?\n\nSes enregistrements sont conservés (ils deviennent « sans série »).`)) return;
+    const refCount = window.VoxRefFiles ? await VoxRefFiles.countForSeries(S.editing.id) : 0;
+    const refLine = refCount
+      ? `\n\n${refCount} fichier${refCount > 1 ? 's' : ''} de référence rattaché${refCount > 1 ? 's' : ''} à cette série sera${refCount > 1 ? 'ont' : ''} supprimé${refCount > 1 ? 's' : ''}.`
+      : '';
+    if (!confirm(`Supprimer la série « ${S.editing.name} » ?\n\nSes enregistrements sont conservés (ils deviennent « sans série »).${refLine}`)) return;
     await window.voxFetch(`/api/series/${encodeURIComponent(S.editing.id)}`, { method: 'DELETE' });
     if (S.filter === S.editing.id) S.filter = '';
     S.editing = null;
@@ -231,6 +236,7 @@
       state.activeRecording.series_id = (await (await window.voxFetch(`/api/recordings/${state.activeRecording.id}`)).json()).series_id || null;
       renderDetail();
     }
+    if (window.VoxRefFiles) VoxRefFiles.refreshAll();
     renderList();
     showToast('Série supprimée, enregistrements conservés', '🗑️');
   }
@@ -487,6 +493,7 @@
       if (!res.ok) { showToast('Rattachement impossible', '⚠️'); renderDetail(); return; }
       rec.series_id = e.target.value || null;
       renderDetail();
+      if (window.VoxRefFiles) VoxRefFiles.refreshRecordingPanel(rec.id);
       loadRecordings();
       showToast(rec.series_id ? `Rattaché à « ${get(rec.series_id).name} »` : 'Détaché de la série', '🗂️');
     });

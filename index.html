@@ -46,26 +46,29 @@
         <span id="sidebarCount" class="sidebar-count hidden" aria-label="enregistrements"></span>
       </button>
       <div class="relative group cursor-pointer" id="headerLogoBtn">
-        <div class="absolute -inset-1 rounded-2xl bg-gradient-to-r from-indigo-500 to-fuchsia-500 opacity-40 blur group-hover:opacity-75 transition duration-300"></div>
-        <div class="relative w-10 h-10 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-center shadow-lg">
-          <svg class="w-5 h-5 text-indigo-400 group-hover:text-indigo-300 transition-transform group-hover:scale-110" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/>
+        <div class="absolute -inset-0.5 rounded-xl bg-indigo-500/20 opacity-0 blur-sm group-hover:opacity-100 transition duration-300"></div>
+        <div class="relative w-10 h-10 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5 text-indigo-400 group-hover:text-indigo-300 transition" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/>
           </svg>
         </div>
       </div>
       <div>
         <div class="flex items-center gap-2">
-          <h1 class="text-lg font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">VoxAI</h1>
-          <span class="wide-sm text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gradient-to-r from-indigo-500/20 to-purple-500/20 text-indigo-300 border border-indigo-500/30">AI Dictaphone</span>
+          <h1 class="text-lg font-bold tracking-tight text-slate-100">VoxAI</h1>
+          <span class="wide-sm text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">AI Dictaphone</span>
         </div>
         <p class="wide-lg text-[11px] text-slate-400 font-medium">Capture vocale • Synthèse unifiée multi-audios • Confidentialité</p>
       </div>
     </div>
 
     <!-- Right Controls -->
-    <div class="flex items-center gap-1.5 md:gap-3 shrink-0">
+    <div class="flex items-center gap-1.5 md:gap-2.5 shrink-0">
       <!-- Hors ligne : le dictaphone fonctionne, l'analyse IA est mise en attente -->
-      <span id="offlineBadge" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/30" title="Le dictaphone fonctionne : les enregistrements seront analysés au retour du réseau">📴 Hors ligne</span>
+      <span id="offlineBadge" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/30" title="Le dictaphone fonctionne : les enregistrements seront analysés au retour du réseau">
+        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3l18 18M8.5 16.5a5 5 0 017 0M5 13a10 10 0 014.3-2.6M15 10.4A10 10 0 0119 13M12 20h.01"/></svg>
+        <span>Hors ligne</span>
+      </span>
 
       <!-- Active Provider Badge -->
       <button id="providerBadgeBtn" class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900/80 border border-white/10 hover:border-indigo-500/40 hover:bg-slate-800/60 transition shadow-sm" title="IA non configurée — cliquez pour configurer Whisper et le LLM">
@@ -73,9 +76,10 @@
         <span id="providerName" class="wide-md text-slate-300 font-mono text-[11px] max-w-[360px] truncate">IA non configurée</span>
       </button>
 
-      <!-- Settings Button -->
-      <button id="assistantToggleBtn" type="button" aria-expanded="false" aria-controls="assistantPanel" title="Assistant IA : questions sur toutes vos réunions, e-mails, corrections de synthèse" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white shadow-sm transition">
-        <span aria-hidden="true">💬</span><span class="wide-sm">Assistant</span>
+      <!-- Assistant & Theme -->
+      <button id="assistantToggleBtn" type="button" aria-expanded="false" aria-controls="assistantPanel" title="Assistant IA : questions sur toutes vos réunions, e-mails, corrections de synthèse" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition">
+        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8m-8 4h5m-9 6l2.5-2.5H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 001 1.73z"/></svg>
+        <span class="wide-sm">Assistant</span>
       </button>
       <button id="themeToggleBtn" type="button" class="theme-toggle-btn px-2.5 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 hover:border-white/20 transition shadow-sm" title="Apparence">
         <span id="themeIcon" aria-hidden="true">🌓</span>
@@ -102,7 +106,7 @@
         </button>
       </div>
       <div class="p-4 border-b border-white/[0.06] flex flex-col gap-2.5">
-        <button id="newRecordBtn" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 font-semibold text-xs text-white shadow-lg shadow-indigo-600/25 transition-all hover:scale-[1.01] active:scale-[0.99]">
+        <button id="newRecordBtn" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-xs text-white shadow-sm transition-colors">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
           </svg>
@@ -121,8 +125,14 @@
       <!-- Séries : filtre et gestion -->
       <div class="px-4 pt-3 flex items-center gap-2">
         <select id="seriesFilter" class="hidden flex-1 min-w-0 bg-slate-900/60 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500/60" aria-label="Filtrer par série"></select>
-        <button type="button" id="seriesFollowBtn" class="hidden shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-white/10 hover:border-sky-500/40 transition" title="Actions ouvertes et brief de la prochaine réunion">📌 Suivi</button>
-        <button type="button" id="seriesManageBtn" class="ml-auto shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-white/10 hover:border-indigo-500/40 transition" title="Gérer les séries de réunions">🗂️ Séries</button>
+        <button type="button" id="seriesFollowBtn" class="hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-white/10 hover:border-sky-500/40 transition" title="Actions ouvertes et brief de la prochaine réunion">
+          <svg class="w-3.5 h-3.5 text-sky-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+          <span>Suivi</span>
+        </button>
+        <button type="button" id="seriesManageBtn" class="ml-auto shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-white/10 hover:border-indigo-500/40 transition" title="Gérer les séries de réunions">
+          <svg class="w-3.5 h-3.5 text-indigo-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+          <span>Séries</span>
+        </button>
       </div>
 
       <!-- Search Bar -->
@@ -159,7 +169,7 @@
 
       <!-- Version (à mettre à jour à chaque release : la release vérifie qu'elle correspond au tag) -->
       <div class="px-4 py-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500">
-        <span>VoxAI <span id="appVersion" class="font-mono">v1.20.1</span></span>
+        <span>VoxAI <span id="appVersion" class="font-mono">v1.21.0</span></span>
         <button type="button" id="installAppBtn" class="hidden font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition" title="Installer VoxAI comme une application (fonctionne hors ligne)">📲 Installer</button>
         <button type="button" id="versionsBtn" class="font-semibold text-indigo-400 hover:text-indigo-300 hover:underline transition" title="Historique des versions">Nouveautés</button>
       </div>
@@ -333,17 +343,17 @@
                 </svg>
                 <span id="downloadWavLabel">WAV</span>
               </button>
-              <button id="publishSendBtn" type="button" class="hidden flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 transition shadow-sm" title="Publier sous la page Confluence de la série, puis créer l'e-mail aux participants avec le lien">
-                <span class="text-sm leading-none" aria-hidden="true">🚀</span>
-                Publier et envoyer
+              <button id="publishSendBtn" type="button" class="hidden flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition shadow-sm" title="Publier sous la page Confluence de la série, puis créer l'e-mail aux participants avec le lien">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-6-6l6 6-6 6"/></svg>
+                <span>Publier et envoyer</span>
               </button>
               <button id="sendParticipantsBtn" type="button" class="hidden flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-white/10 hover:border-emerald-500/40 transition shadow-sm">
-                <span class="text-sm leading-none" aria-hidden="true">✉️</span>
-                Envoyer aux participants
+                <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l9 6 9-6M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z"/></svg>
+                <span>Envoyer aux participants</span>
               </button>
               <button id="publishConfluenceBtn" title="Publier le compte rendu dans Confluence" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-white/10 hover:border-sky-500/40 transition shadow-sm">
-                <span class="text-sm leading-none">📘</span>
-                Confluence
+                <svg class="w-3.5 h-3.5 text-sky-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3h7l5 5v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1zm7 0v5h5M9 13h6M9 17h4"/></svg>
+                <span>Confluence</span>
               </button>
               <button id="deleteRecordBtn" title="Supprimer cet enregistrement" class="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -353,20 +363,31 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-4 text-xs text-slate-400 flex-wrap">
+          <div class="flex items-center gap-2.5 text-xs text-slate-400 flex-wrap">
             <span id="detailDate">06 Nov 2026</span>
-            <span>•</span>
+            <span class="opacity-40">•</span>
             <span id="detailDuration" class="font-mono">02:15</span>
-            <span>•</span>
+            <span class="opacity-40">•</span>
             <span id="detailSize">1.2 MB</span>
-            <span>•</span>
+            <span class="opacity-40">•</span>
             <label class="flex items-center gap-1.5">
-              <span aria-hidden="true">🗂️</span>
+              <svg class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
               <select id="detailSeriesSelect" class="bg-slate-900/80 border border-white/10 rounded-lg px-2 py-0.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500" aria-label="Série de cet enregistrement"></select>
             </label>
-            <span>•</span>
-            <span id="detailFilesBadge" class="px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-medium">1 fichier</span>
-            
+            <span id="detailFilesBadge" class="px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-medium text-[11px]">1 fichier</span>
+
+            <button type="button" id="detailContextToggle" class="detail-toggle-pill" aria-expanded="false" aria-controls="detailContextPanel" title="Contexte de la réunion pris en compte à la prochaine analyse">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+              <span>Contexte</span>
+              <span id="detailContextDot" class="hidden w-1.5 h-1.5 rounded-full bg-indigo-400" aria-hidden="true"></span>
+            </button>
+
+            <button type="button" id="detailRefToggle" class="detail-toggle-pill" aria-expanded="false" aria-controls="detailRefPanel" title="Fichiers de référence locaux consultés par l’Assistant IA">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
+              <span>Fichiers</span>
+              <span id="detailRefBtnCount" class="hidden px-1.5 py-0 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-semibold">0</span>
+            </button>
+
             <label class="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-200 border border-white/10 hover:border-indigo-500/40 cursor-pointer transition shadow-sm">
               <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -375,9 +396,35 @@
               <input type="file" id="addFileInput" accept="audio/*" multiple class="hidden" />
             </label>
           </div>
-          <div class="mt-2">
-            <label for="detailContextInput" class="block text-[11px] font-semibold text-slate-400 mb-1">📝 Contexte de la réunion <span class="font-normal text-slate-500">· pris en compte à la prochaine analyse (« Relancer IA »)</span></label>
-            <textarea id="detailContextInput" rows="2" maxlength="2000" placeholder="Qui est là, pour quelle organisation, qui est absent…" class="w-full bg-slate-900/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+
+          <!-- Tiroir repliable : contexte de la réunion -->
+          <div id="detailContextPanel" class="hidden detail-drawer-panel mt-2">
+            <label for="detailContextInput" class="block text-[11px] font-semibold text-slate-300 mb-1.5">Contexte de la réunion <span class="font-normal text-slate-500">· pris en compte à la prochaine analyse (« Relancer IA »)</span></label>
+            <textarea id="detailContextInput" rows="2" maxlength="2000" placeholder="Qui est là, pour quelle organisation, qui est absent…" class="w-full bg-slate-900/70 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+          </div>
+
+          <!-- Tiroir repliable : fichiers de référence locaux -->
+          <div id="detailRefPanel" class="hidden detail-drawer-panel mt-2 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[11px] font-semibold text-slate-200 flex items-center gap-1.5">
+                  <span>Fichiers de référence</span>
+                  <span id="detailRefCount" class="px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 text-[10px] font-mono">0</span>
+                </div>
+                <p class="text-[11px] text-slate-500">Consultés uniquement par l’Assistant IA (avec les fichiers de la série). Limite : 10 Mo par fichier, extraction locale.</p>
+              </div>
+              <label class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 hover:border-indigo-500/40 text-[11px] font-semibold text-slate-200 cursor-pointer transition">
+                <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                <span>Ajouter</span>
+                <input type="file" id="detailRefFileInput" accept=".txt,.md,.csv,.json,.pdf,text/plain,text/markdown,text/csv,application/json,application/pdf" multiple class="hidden" />
+              </label>
+            </div>
+            <div id="detailRefDropzone" class="ref-dropzone">
+              <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M12 12v9m0-9l-3 3m3-3l3 3"/></svg>
+              <span>Glissez-déposez vos fichiers ici (.txt, .md, .csv, .json, .pdf texte)</span>
+            </div>
+            <p id="detailRefStatus" class="text-[11px] empty:hidden" aria-live="polite"></p>
+            <div id="detailRefFilesList" class="space-y-1.5"></div>
           </div>
 
           <!-- Multi-track selector pills -->
@@ -895,6 +942,10 @@
             <span>💾</span> Sauvegarde de mes données
           </div>
           <p class="text-[11px] text-slate-400 leading-relaxed">Vos enregistrements sont stockés uniquement dans ce navigateur : vider les données de navigation ou changer d'ordinateur les efface. Exportez-les régulièrement dans un fichier <code>.voxai</code> (audios, transcriptions, comptes rendus, discussions) pour les restaurer ici ou sur un autre poste.</p>
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+            <input type="checkbox" id="backupIncludeRefs" checked class="rounded border-white/20 bg-slate-900 text-indigo-500 focus:ring-indigo-500">
+            <span>Inclure les fichiers de référence</span>
+          </label>
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" id="backupExportBtn" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-slate-200 border border-white/10 hover:border-emerald-500/40 transition disabled:opacity-50">⬇️ Exporter mes données</button>
             <label class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-slate-200 border border-white/10 hover:border-emerald-500/40 transition cursor-pointer">
@@ -989,7 +1040,17 @@
       </div>
       <div id="versionsList" class="overflow-y-auto p-6 space-y-5">
         <section class="version-entry">
-          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.20.1</span> — Badge IA fidèle (Whisper et LLM) &amp; compatibilité navigateur <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.21.0</span> — Fichiers de référence locaux &amp; interface apaisée <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <p class="text-[11px] text-slate-500 mb-1.5">1 janvier 2027</p>
+          <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
+            <li>Nouveau : attachez des fichiers de référence locaux (<code>.txt</code>, <code>.md</code>, <code>.csv</code>, <code>.json</code> et <code>.pdf</code> texte) à une série (hérités par ses réunions) ou à une réunion précise. L’extraction se fait dans le navigateur via <code>pdf.js</code> embarqué localement (sans CDN).</li>
+            <li>L’Assistant IA (par réunion et global) sélectionne les passages les plus pertinents par recherche locale BM25 et cite ses sources sous forme de pastilles cliquables ouvrant l’extrait source. Les fichiers ne sont pas injectés dans la synthèse automatique et suivent le mode choisi (sur site ou Cloud), indiqué dans « Où partent vos données ».</li>
+            <li>Les sauvegardes <code>.voxai</code> incluent les fichiers de référence par défaut, avec une case pour les exclure à l’export. La suppression d’une série ou d’une réunion supprime aussi ses fichiers.</li>
+            <li>Design et UX : palette graphite et indigo plus apaisée en thème sombre et clair, icônes vectorielles dans l’en-tête et la barre d’actions, contexte et fichiers regroupés dans des tiroirs repliables avec zones de glisser-déposer.</li>
+          </ul>
+        </section>
+        <section class="version-entry">
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.20.1</span> — Badge IA fidèle (Whisper et LLM) &amp; compatibilité navigateur</h4>
           <p class="text-[11px] text-slate-500 mb-1.5">28 décembre 2026</p>
           <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
             <li>Correction du badge d’en-tête : tant qu’aucune clé Gemini ni serveur local n’est configuré, il affiche « IA non configurée » (pastille grise) au lieu de « Cloud (gemini-3.5-flash-lite) ».</li>
@@ -1587,8 +1648,27 @@
               <button type="button" id="seriesParentClear" class="hidden text-slate-400 hover:text-rose-400">Retirer</button>
             </div>
           </div>
+          <div id="seriesRefSection" class="hidden pt-2 border-t border-white/10 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <span class="block text-xs font-semibold text-slate-300">Fichiers de référence de la série</span>
+                <p class="text-[11px] text-slate-500">Partagés avec l’Assistant IA sur toutes les réunions de cette série (max 10 Mo par fichier).</p>
+              </div>
+              <label class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 hover:border-indigo-500/40 text-[11px] font-semibold text-slate-200 cursor-pointer transition">
+                <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                <span>Ajouter</span>
+                <input type="file" id="seriesRefFileInput" accept=".txt,.md,.csv,.json,.pdf,text/plain,text/markdown,text/csv,application/json,application/pdf" multiple class="hidden" />
+              </label>
+            </div>
+            <div id="seriesRefDropzone" class="ref-dropzone">
+              <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M12 12v9m0-9l-3 3m3-3l3 3"/></svg>
+              <span>Glissez-déposez vos fichiers ici (.txt, .md, .csv, .json, .pdf texte)</span>
+            </div>
+            <p id="seriesRefStatus" class="text-[11px] empty:hidden" aria-live="polite"></p>
+            <div id="seriesRefFilesList" class="space-y-1.5"></div>
+          </div>
           <div class="flex flex-wrap items-center gap-3 pt-2 border-t border-white/10">
-            <button type="button" id="seriesSaveBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white transition">Enregistrer la série</button>
+            <button type="button" id="seriesSaveBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition">Enregistrer la série</button>
             <button type="button" id="seriesDeleteBtn" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-rose-400 transition">Supprimer la série</button>
             <span id="seriesFormStatus" class="text-[11px]" aria-live="polite"></span>
           </div>
@@ -1700,11 +1780,30 @@
     </div>
   </div>
 
+  <!-- MODALE D'APERÇU D'EXTRAIT (FICHIER DE RÉFÉRENCE) -->
+  <div id="refPreviewModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 items-center justify-center p-4 hidden" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="refPreviewTitle">
+    <div class="glass-panel rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col overflow-hidden border border-white/15 max-h-[85vh]">
+      <div class="px-5 py-3.5 border-b border-white/10 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="refPreviewTitle" class="text-sm font-bold text-white truncate" data-no-i18n></h3>
+          <p id="refPreviewMeta" class="text-[11px] text-slate-400 font-mono mt-0.5"></p>
+        </div>
+        <button id="refPreviewClose" type="button" class="text-slate-400 hover:text-white p-1 rounded-lg transition shrink-0" aria-label="Fermer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="overflow-y-auto p-5">
+        <pre id="refPreviewBody" class="ref-preview-body" data-no-i18n></pre>
+      </div>
+    </div>
+  </div>
+
   <script src="mp3.js"></script>
   <script src="db.js"></script>
   <script src="app.js"></script>
   <script src="local-ai.js"></script>
   <script src="series.js"></script>
+  <script src="ref-files.js"></script>
   <script src="live.js"></script>
   <script src="confluence.js"></script>
   <script src="onboarding.js"></script>

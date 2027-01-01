@@ -14,6 +14,7 @@ const PUBLIC_FILES = new Set([
   'ai-worker.js',
   'app.js',
   'series.js',
+  'ref-files.js',
   'onboarding.js',
   'db.js',
   'confluence.js',

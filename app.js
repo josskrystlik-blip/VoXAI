@@ -557,6 +557,7 @@ function dataFlows(cfg) {
       ? [{ label: 'Audio → séparation des voix', dest: `Service · ${hostOf(cfg.diarization_url)}`, cloud: false }] : []),
     { label: 'Transcription en direct', dest: policy || (!gemini && !hybrid) ? 'Désactivée' : 'Navigateur → Google / Microsoft (si activée)', cloud: !(policy || (!gemini && !hybrid)) },
     { label: 'Comptes rendus publiés', dest: cfg.confluence_url ? `Confluence · ${hostOf(cfg.confluence_url)}` : 'Confluence non configuré', cloud: false },
+    { label: 'Fichiers de référence → assistant', dest: gemini ? 'Google (Gemini)' : `LLM · ${hostOf(llm)}`, cloud: gemini },
     { label: 'Enregistrements et réglages', dest: 'Ce navigateur uniquement', cloud: false }
   ];
   return { flows, onPrem: !flows.some(f => f.cloud) };
@@ -1466,6 +1467,10 @@ function renderRecordingDetails() {
   elements.detailSize.textContent = formatBytes(rec.file_size || 0);
   elements.detailContextInput.value = rec.context || '';
   renderNotesTab(rec);
+  if (window.VoxRefFiles) {
+    VoxRefFiles.syncContextDot();
+    VoxRefFiles.refreshRecordingPanel(rec.id);
+  }
 
   // File Count Badge & Multi-track Selector
   if (fileCount > 1) {
@@ -1887,6 +1892,7 @@ function appendChatMessage(role, content, container = elements.chatMessages) {
     const { text, proposal, invalid } = parseAssistantReply(content);
     // Markdown simple (gras, listes) ; le texte est échappé avant mise en forme
     div.innerHTML = `<div class="chat-md">${markdownToHtml(text || (proposal ? 'Voici la correction proposée :' : ''))}</div>`;
+    if (window.VoxRefFiles) VoxRefFiles.linkifyCitations(div.querySelector('.chat-md'));
     if (proposal) div.appendChild(buildProposalCard(proposal));
     if (invalid) {
       const warn = document.createElement('p');
@@ -3109,7 +3115,9 @@ function setupBackup() {
   exportBtn.addEventListener('click', async () => {
     exportBtn.disabled = true;
     try {
-      const { blob, recordings } = await VoxLocal.exportBackup();
+      const includeBox = document.getElementById('backupIncludeRefs');
+      const includeRefFiles = includeBox ? includeBox.checked : true;
+      const { blob, recordings, ref_files = 0 } = await VoxLocal.exportBackup({ includeRefFiles });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `voxai-sauvegarde-${new Date().toISOString().slice(0, 10)}.voxai`;
@@ -3117,7 +3125,8 @@ function setupBackup() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      showToast(`Sauvegarde créée : ${recordings} enregistrement${recordings > 1 ? 's' : ''} (${formatBytes(blob.size)})`, '💾');
+      const refNote = includeRefFiles && ref_files ? `, ${ref_files} fichier${ref_files > 1 ? 's' : ''} de réf.` : '';
+      showToast(`Sauvegarde créée : ${recordings} enregistrement${recordings > 1 ? 's' : ''}${refNote} (${formatBytes(blob.size)})`, '💾');
       lsSet(BACKUP_KEY, new Date().toISOString());
       checkBackupReminder();
     } catch (err) {
@@ -3132,10 +3141,12 @@ function setupBackup() {
     e.target.value = '';
     if (!file) return;
     try {
-      const { imported, skipped } = await VoxLocal.importBackup(file);
+      const { imported, skipped, ref_files_imported = 0 } = await VoxLocal.importBackup(file);
       await loadRecordings();
+      if (window.VoxRefFiles) VoxRefFiles.refreshAll();
       refreshBackupInfo();
-      showToast(`${imported} enregistrement${imported > 1 ? 's' : ''} restauré${imported > 1 ? 's' : ''}` +
+      const refNote = ref_files_imported ? `, ${ref_files_imported} fichier${ref_files_imported > 1 ? 's' : ''} de réf.` : '';
+      showToast(`${imported} enregistrement${imported > 1 ? 's' : ''} restauré${imported > 1 ? 's' : ''}${refNote}` +
         (skipped ? ` (${skipped} déjà présent${skipped > 1 ? 's' : ''}, ignoré${skipped > 1 ? 's' : ''})` : ''), '✅');
     } catch (err) {
       showToast('Restauration impossible : ' + err.message, '⚠️');

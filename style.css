@@ -5,14 +5,14 @@
    ============================================================================== */
 
 :root {
-  --bg-main: #060913;
-  --bg-surface: #0b1120;
-  --bg-card: rgba(15, 23, 42, 0.65);
-  --bg-glass: rgba(15, 23, 42, 0.75);
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-highlight: rgba(99, 102, 241, 0.3);
+  --bg-main: #090d16;
+  --bg-surface: #0e1422;
+  --bg-card: rgba(15, 23, 42, 0.72);
+  --bg-glass: rgba(15, 23, 42, 0.82);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-highlight: rgba(99, 102, 241, 0.35);
   --accent-primary: #6366f1;
-  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #d946ef 100%);
+  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   --accent-record: linear-gradient(135deg, #f43f5e 0%, #e11d48 50%, #be123c 100%);
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
@@ -37,7 +37,7 @@ html, body {
   user-select: none;
 }
 
-/* Ambient Background Glow */
+/* Ambient Background Glow (discret, éditorial) */
 body::before {
   content: "";
   position: fixed;
@@ -45,8 +45,8 @@ body::before {
   left: 30%;
   width: 60vw;
   height: 50vh;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.12) 0%, rgba(139, 92, 246, 0.05) 45%, transparent 70%);
-  filter: blur(80px);
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.07) 0%, rgba(71, 85, 105, 0.03) 50%, transparent 72%);
+  filter: blur(88px);
   pointer-events: none;
   z-index: 0;
 }
@@ -58,8 +58,8 @@ body::after {
   right: 15%;
   width: 50vw;
   height: 45vh;
-  background: radial-gradient(circle, rgba(236, 72, 153, 0.08) 0%, rgba(99, 102, 241, 0.03) 50%, transparent 70%);
-  filter: blur(90px);
+  background: radial-gradient(circle, rgba(71, 85, 105, 0.06) 0%, rgba(99, 102, 241, 0.02) 55%, transparent 72%);
+  filter: blur(96px);
   pointer-events: none;
   z-index: 0;
 }
@@ -541,8 +541,8 @@ input[type="range"]::-webkit-slider-thumb:hover {
 :root:not([data-theme="light"]) { color-scheme: dark; }
 
 :root[data-theme="light"] body { color: #0f172a; }
-:root[data-theme="light"] body::before { background: radial-gradient(circle, rgba(99, 102, 241, 0.10) 0%, rgba(139, 92, 246, 0.04) 45%, transparent 70%); }
-:root[data-theme="light"] body::after { background: radial-gradient(circle, rgba(236, 72, 153, 0.06) 0%, rgba(99, 102, 241, 0.02) 50%, transparent 70%); }
+:root[data-theme="light"] body::before { background: radial-gradient(circle, rgba(99, 102, 241, 0.06) 0%, rgba(148, 163, 184, 0.04) 50%, transparent 72%); }
+:root[data-theme="light"] body::after { background: radial-gradient(circle, rgba(148, 163, 184, 0.06) 0%, rgba(99, 102, 241, 0.02) 55%, transparent 72%); }
 :root[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.15); }
 :root[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(15, 23, 42, 0.3); }
 :root[data-theme="light"] .glass-card:hover { border-color: rgba(15, 23, 42, 0.16); }
@@ -809,3 +809,196 @@ mark.search-hit { background: rgba(250, 204, 21, 0.35); color: inherit; border-r
 
 /* Mes notes : pastille d'état d'une note enrichie (à vérifier / non retrouvée) */
 .notes-badge { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; border: 1px solid; }
+
+/* ==============================================================================
+   Fichiers de référence locaux & tiroirs compacts de la fiche
+   ============================================================================== */
+.detail-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition: background .15s, border-color .15s, color .15s;
+}
+.detail-toggle-pill:hover {
+  color: #f8fafc;
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(129, 140, 248, 0.45);
+}
+.detail-toggle-pill[aria-expanded="true"] {
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.45);
+}
+
+.detail-drawer-panel {
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.ref-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.4);
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: center;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.ref-dropzone.ref-drop-active {
+  border-color: #6366f1;
+  background: rgba(99, 102, 241, 0.12);
+  color: #e0e7ff;
+}
+
+.ref-file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.ref-file-icon {
+  min-width: 34px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  flex-shrink: 0;
+}
+.ref-scope-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(14, 165, 233, 0.28);
+  flex-shrink: 0;
+}
+.ref-file-del {
+  padding: 4px;
+  border-radius: 8px;
+  color: #94a3b8;
+  transition: color .15s, background .15s;
+  flex-shrink: 0;
+}
+.ref-file-del:hover {
+  color: #fb7185;
+  background: rgba(244, 63, 94, 0.12);
+}
+
+.ref-cite-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 2px;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(99, 102, 241, 0.34);
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.ref-cite-pill:hover {
+  color: #ffffff;
+  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(129, 140, 248, 0.65);
+}
+
+.ref-preview-body {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.65;
+  color: #e2e8f0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+/* Thème clair : tiroirs & fichiers de référence */
+:root[data-theme="light"] .detail-toggle-pill {
+  color: #334155;
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+:root[data-theme="light"] .detail-toggle-pill:hover {
+  color: #1e293b;
+  background: #f8fafc;
+  border-color: rgba(79, 70, 229, 0.35);
+}
+:root[data-theme="light"] .detail-toggle-pill[aria-expanded="true"] {
+  color: #3730a3;
+  background: rgba(79, 70, 229, 0.09);
+  border-color: rgba(79, 70, 229, 0.38);
+}
+:root[data-theme="light"] .detail-drawer-panel {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.10);
+}
+:root[data-theme="light"] .ref-dropzone {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #475569;
+}
+:root[data-theme="light"] .ref-dropzone.ref-drop-active {
+  border-color: #4f46e5;
+  background: rgba(79, 70, 229, 0.07);
+  color: #312e81;
+}
+:root[data-theme="light"] .ref-file-row {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.09);
+}
+:root[data-theme="light"] .ref-file-icon {
+  color: #3730a3;
+  background: rgba(79, 70, 229, 0.09);
+  border-color: rgba(79, 70, 229, 0.22);
+}
+:root[data-theme="light"] .ref-scope-badge {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.10);
+  border-color: rgba(14, 165, 233, 0.26);
+}
+:root[data-theme="light"] .ref-cite-pill {
+  color: #3730a3;
+  background: rgba(79, 70, 229, 0.09);
+  border-color: rgba(79, 70, 229, 0.28);
+}
+:root[data-theme="light"] .ref-cite-pill:hover {
+  color: #ffffff;
+  background: #4f46e5;
+  border-color: #4f46e5;
+}
+:root[data-theme="light"] .ref-preview-body {
+  color: #0f172a;
+}
