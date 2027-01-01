@@ -224,7 +224,9 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
     assert(failed.transcription.length === 1, 'transcription non conservée');
     // La clé est ajoutée, l'analyse relancée : aucune nouvelle transcription
     await page.evaluate(() => fetch('/api/config', { method: 'POST', body: JSON.stringify({ gemini_api_key: 'cle-test' }) }));
-    await page.evaluate(() => closeSettingsModal()); // sans clé, l'application ouvre les Paramètres au démarrage
+    // Sans clé, l'application ouvre les Paramètres peu après le démarrage : attendre leur ouverture avant de les fermer
+    await page.waitForSelector('#settingsModal:not(.hidden)');
+    await page.evaluate(() => closeSettingsModal());
     await page.click('#reprocessBtn');
     await page.waitForFunction(() => state.activeRecording.status === 'completed', null, { timeout: 20000 });
     assert(await page.evaluate(() => window.__calls) === 1, 'la transcription a été refaite');
