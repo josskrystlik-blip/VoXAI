@@ -15,9 +15,9 @@ esac
 
 if [ -n "${VOXAI_CSP_CONNECT_SRC:-}" ]; then
   CONNECT="$VOXAI_CSP_CONNECT_SRC"
-elif [ "$DISABLE_CLOUD" = true ] && [ -n "${VOXAI_LLM_URL:-}" ]; then
-  # Mode 100 % interne : le navigateur ne peut joindre que l'application et les serveurs
-  # déclarés (LLM, Whisper, séparation des voix, Confluence). Même un réglage erroné ne peut pas atteindre Google.
+elif [ "$DISABLE_CLOUD" = true ]; then
+  # Mode 100 % interne (y compris 100 % sur l'appareil sans serveur externe) : le navigateur ne peut
+  # joindre que l'application et les serveurs déclarés. Même un réglage erroné ne peut pas atteindre le cloud.
   CONNECT="'self'"
   for u in "${VOXAI_LLM_URL:-}" "${VOXAI_STT_URL:-}" "${VOXAI_DIARIZATION_URL:-}" "${VOXAI_CONFLUENCE_URL:-}" "${VOXAI_MODELS_URL:-}"; do
     o="$(origin_of "$u")"
@@ -26,7 +26,6 @@ elif [ "$DISABLE_CLOUD" = true ] && [ -n "${VOXAI_LLM_URL:-}" ]; then
   echo "VoxAI : mode 100 % interne, connexions limitées à : $CONNECT"
 else
   CONNECT="'self' https: http:"
-  [ "$DISABLE_CLOUD" = true ] && echo "VoxAI : VOXAI_DISABLE_CLOUD sans VOXAI_LLM_URL — connexions non restreintes (définissez VOXAI_CSP_CONNECT_SRC)" >&2
 fi
 if ! printf '%s' "$CONNECT" | grep -Eq "^[A-Za-z0-9 :/.*'_-]+$"; then
   echo "VoxAI : VOXAI_CSP_CONNECT_SRC contient des caractères non autorisés" >&2

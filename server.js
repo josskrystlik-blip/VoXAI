@@ -47,9 +47,45 @@ const PUBLIC_FILES = new Set([
   'manifest.webmanifest',
 ]);
 
+function originOf(raw) {
+  const m = String(raw || '').match(/^(https?:\/\/[A-Za-z0-9.:-]+)/);
+  return m ? m[1] : '';
+}
+
+function buildCspHeader() {
+  const custom = (process.env.VOXAI_CSP_CONNECT_SRC || '').trim();
+  const disableCloud = isCloudDisabled();
+  if (!custom && !disableCloud) return '';
+  let connect = custom;
+  if (!connect) {
+    const origins = ["'self'"];
+    for (const raw of [
+      process.env.VOXAI_LLM_URL,
+      process.env.VOXAI_STT_URL,
+      process.env.VOXAI_DIARIZATION_URL,
+      process.env.VOXAI_CONFLUENCE_URL,
+      process.env.VOXAI_MODELS_URL,
+    ]) {
+      const o = originOf(raw);
+      if (o && !origins.includes(o)) origins.push(o);
+    }
+    connect = origins.join(' ');
+  }
+  if (!/^[A-Za-z0-9 :/.*'_-]+$/.test(connect)) {
+    console.error('VoxAI : VOXAI_CSP_CONNECT_SRC contient des caractères non autorisés');
+    process.exit(1);
+  }
+  return `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src ${connect}; object-src 'none'; base-uri 'none'; form-action 'self'`;
+}
+
+const CSP_HEADER = buildCspHeader();
+
 app.disable('x-powered-by');
 
 app.use((req, res, next) => {
+  if (CSP_HEADER) {
+    res.setHeader('Content-Security-Policy', CSP_HEADER);
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader(

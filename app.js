@@ -2515,6 +2515,7 @@ function setMailTarget(target) {
 function launchMailto(url) { window.location.href = url; }
 
 async function openInMailClient(email, target = getMailTarget()) {
+  if (target === 'gmail' && cloudDisabled()) target = 'desktop';
   if (target === 'desktop') return downloadEml(email);
   const { url, bodyIncluded } = target === 'web' ? outlookWebUrl(email) : target === 'gmail' ? gmailUrl(email) : mailtoUrl(email);
   if (!bodyIncluded) {

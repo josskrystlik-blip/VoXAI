@@ -80,6 +80,7 @@
   }
 
   function enabled() {
+    try { if (!state.config) return false; } catch { return false; }
     if (cloudPolicyOff() || onPremOnly()) return false;
     try { return localStorage.getItem(STORAGE_KEY) === 'on'; } catch { return false; }
   }
@@ -192,6 +193,7 @@
 
   async function startGeminiLive() {
     stopGeminiLive();
+    if (!enabled() || activeEngine() !== 'gemini-live') return;
     if (!live.stream) {
       setStatus(tr('Flux audio indisponible pour Gemini Live.'), 'err');
       return;
@@ -470,6 +472,10 @@
       setStatus(reason, 'warn');
       return;
     }
+    if (live.geminiReason === 'skipped_onprem') {
+      live.geminiReason = 'checking';
+      probeGeminiLive().then(() => refreshAvailability());
+    }
     toggle.checked = enabled();
     if (!live.active) setStatus(enabled() ? tr('Activée') : '');
   }
@@ -506,7 +512,12 @@
       });
     }
 
-    await probeGeminiLive();
+    if (cloudPolicyOff() || onPremOnly()) {
+      live.geminiAvailable = false;
+      live.geminiReason = 'skipped_onprem';
+    } else {
+      await probeGeminiLive();
+    }
     refreshAvailability();
     document.addEventListener('voxai:config-changed', refreshAvailability);
   }

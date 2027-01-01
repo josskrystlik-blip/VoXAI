@@ -43,7 +43,11 @@ async function load(msg, report) {
   const dkey = JSON.stringify(dtype || '');
   if (loaded && loaded.key === JSON.stringify([task, model, host || '', dkey, device])) return { device, reused: true };
   await dispose();
-  env.remoteHost = (host || DEFAULT_HOST).replace(/\/*$/, '/');
+  const resolvedHost = (host || DEFAULT_HOST).replace(/\/*$/, '/');
+  if (msg.disableCloud && /^https:\/\/huggingface\.co(?:\/|$)/i.test(resolvedHost)) {
+    throw new Error('Téléchargement depuis Hugging Face bloqué par la politique « sans cloud ».');
+  }
+  env.remoteHost = resolvedHost;
   const t0 = performance.now();
   const options = { device, progress_callback: (p) => report(p) };
   // dtype : une valeur, ou { webgpu: …, wasm: … } selon le calcul réellement utilisé

@@ -46,6 +46,9 @@
   // Modèles connus : catalogue + modèles ajoutés par l'utilisateur (réglage ondevice_models)
   // ---------------------------------------------------------------------------
   const hostOf = (m) => (m.host || cfg().ondevice_host || HUB).replace(/\/*$/, '/');
+  const isHubHost = (url) => !url || /^https:\/\/huggingface\.co(?:\/|$)/i.test(String(url).trim());
+  const cloudDisabled = () => !!(cfg().policy && cfg().policy.disable_cloud);
+  const blockedHub = (m) => cloudDisabled() && m.source !== 'file' && isHubHost(hostOf(m));
   const prefixOf = (m) => `${hostOf(m)}${m.id}/resolve/`;
   const taskOf = (m) => m.task || TASKS[m.kind];
   const key = (m) => `${m.kind}:${m.id}@${hostOf(m)}`;
@@ -181,10 +184,11 @@
     };
   }
 
-  const request = (m) => ({ task: taskOf(m), model: m.id, host: hostOf(m), dtype: m.dtype || undefined });
+  const request = (m) => ({ task: taskOf(m), model: m.id, host: hostOf(m), dtype: m.dtype || undefined, disableCloud: cloudDisabled() });
 
   /** Télécharge un modèle (le moteur le charge, ce qui remplit le cache) puis libère la mémoire. */
   async function download(m, onChange) {
+    if (blockedHub(m)) throw new Error('Téléchargement depuis Hugging Face bloqué par la politique « sans cloud ». Importez un dossier local ou configurez un serveur interne de modèles (VOXAI_MODELS_URL).');
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     const res = await call('load', request(m), progressTracker(onChange || (() => {})));
     await call('dispose');
@@ -193,6 +197,9 @@
 
   /** Essai chronométré : charge le modèle puis traite un court extrait (audio) ou une consigne (texte). */
   async function test(m, { audio, onChange } = {}) {
+    if (blockedHub(m) && !(await installedSize(m))) {
+      throw new Error('Téléchargement depuis Hugging Face bloqué par la politique « sans cloud ». Importez un dossier local ou configurez un serveur interne de modèles (VOXAI_MODELS_URL).');
+    }
     const loaded = await call('load', request(m), progressTracker(onChange || (() => {})));
     const payload = taskOf(m) === TASKS.stt ? { audio, language: cfg().language_hint || undefined } : { prompt: SAMPLE_PROMPT, max_new_tokens: 64 };
     const run = await call('run', payload, null, audio && audio.buffer ? [audio.buffer] : []);
@@ -379,8 +386,9 @@
       info.append(name, meta);
       li.appendChild(info);
       const isFile = m.source === 'file';
-      if (!isFile) li.appendChild(button(bytes ? '⟳' : '⬇️', bytes ? t('Télécharger de nouveau') : t('Télécharger'), () => run(m, 'download'), busy));
-      li.appendChild(button('🧪 ' + t('Tester'), t('Charger le modèle et mesurer sa vitesse'), () => run(m, 'test'), busy || (!bytes && isFile)));
+      const hubOff = blockedHub(m);
+      if (!isFile) li.appendChild(button(bytes ? '⟳' : '⬇️', hubOff ? t('Téléchargement externe désactivé (mode sans cloud)') : (bytes ? t('Télécharger de nouveau') : t('Télécharger')), () => run(m, 'download'), busy || hubOff));
+      li.appendChild(button('🧪 ' + t('Tester'), t('Charger le modèle et mesurer sa vitesse'), () => run(m, 'test'), busy || (!bytes && (isFile || hubOff))));
       if (bytes) li.appendChild(button('🗑️', t('Supprimer le modèle de cet appareil'), () => run(m, 'delete'), busy));
       if (m.source !== 'catalog') li.appendChild(button('✖', t('Retirer de la liste'), () => run(m, 'forget'), busy));
       list.appendChild(li);
@@ -468,6 +476,9 @@
       const kind = $('odAddKind').value === 'llm' ? 'llm' : 'stt';
       const id = cleanId($('odAddId').value);
       const host = cleanHost($('odAddHost').value);
+      if (cloudDisabled() && !host) {
+        throw new Error('En mode « sans cloud », renseignez l’adresse d’un serveur interne de modèles (ou importez un dossier local).');
+      }
       const model = { id, kind, label: id, ...(host ? { host } : {}), source: host ? 'url' : 'hub' };
       if (allModels().some(m => key(m) === key(model))) throw new Error('modèle déjà dans la liste');
       await saveUserModels([...userModels(), model]);

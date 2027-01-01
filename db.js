@@ -281,6 +281,13 @@
    * Si tous les modèles sont saturés (503/429), refait un tour après une pause.
    */
   async function geminiGenerate(cfg, payload, fallbacks, timeoutMs, { strict = true, retry = true } = {}) {
+    const { policy } = await baseConfig();
+    if (policy && policy.disable_cloud) {
+      throw new Error('Appel Gemini bloqué : la politique « sans cloud » est active.');
+    }
+    if (cfg.provider !== 'gemini' && cfg.local_stt_mode !== 'cloud') {
+      throw new Error('Appel Gemini bloqué en mode 100 % sur site / local.');
+    }
     const apiKey = (cfg.gemini_api_key || '').trim();
     if (!apiKey) throw new Error('Clé API Gemini manquante. Veuillez la configurer dans les paramètres.');
     const models = modelsWithFallbacks(cfg.gemini_model || 'gemini-3.5-flash-lite', fallbacks);
@@ -2094,11 +2101,13 @@ ${EDIT_RULE}${CHAT_LANG}`;
 
     if (path === '/api/diarization/test' && method === 'POST') {
       const text = await req.text();
-      return json(200, await testDiarization(text ? { ...(await loadConfig()), ...JSON.parse(text) } : await loadConfig()));
+      const { policy } = await baseConfig();
+      return json(200, await testDiarization(applyPolicy(text ? { ...(await loadConfig()), ...JSON.parse(text) } : await loadConfig(), policy)));
     }
     if (path === '/api/test-connection') {
       const text = await req.text();
-      return json(200, await testConnection(text ? { ...(await loadConfig()), ...JSON.parse(text) } : await loadConfig()));
+      const { policy } = await baseConfig();
+      return json(200, await testConnection(applyPolicy(text ? { ...(await loadConfig()), ...JSON.parse(text) } : await loadConfig(), policy)));
     }
 
     // Séries de réunions
