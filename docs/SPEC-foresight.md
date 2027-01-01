@@ -1,12 +1,12 @@
 # Spec — Évolutions inspirées de Google AI Edge Foresight
 
-*Mis à jour le 1 janvier 2027 (VoxAI v1.21.0). Base : la description de Foresight et les arbitrages de périmètre validés pour VoxAI.*
+*Mis à jour le 1 janvier 2027 (VoxAI v1.21.1). Base : la description de Foresight et les arbitrages de périmètre validés pour VoxAI.*
 
 ## 1. Ce que décrit Foresight
 1. **Être pleinement présent** : l'outil écoute en arrière-plan ; l'utilisateur griffonne quelques puces abrégées, et Foresight les **enrichit en notes rédigées à partir de la transcription**.
 2. **Des réponses au bon moment** : l'outil s'appuie sur **les fichiers** de l'utilisateur pour répondre aux questions par **chat** (avec citations cliquables) pour réduire la préparation et les « on en reparle ».
 
-## 2. Où en est VoxAI (v1.21.0)
+## 2. Où en est VoxAI (v1.21.1)
 | Besoin | Aujourd'hui dans VoxAI | État |
 |---|---|---|
 | Prendre peu de notes pendant la réunion | Bloc-notes « Mes notes » sous l'enregistreur, brouillon local protégé (`v1.18.0`) | **Livré** |

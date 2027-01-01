@@ -6,7 +6,7 @@
 
 **Dictaphone intelligent, transcription horodatée et comptes rendus structurés — 100 % dans votre navigateur.**
 
-[![Version](https://img.shields.io/badge/version-v1.21.0-6366f1?style=for-the-badge)](https://github.com/josskrystlik-blip/VoXAI/releases)
+[![Version](https://img.shields.io/badge/version-v1.21.1-6366f1?style=for-the-badge)](https://github.com/josskrystlik-blip/VoXAI/releases)
 [![Licence AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-9333ea?style=for-the-badge)](LICENSE)
 [![PWA Hors-ligne](https://img.shields.io/badge/PWA-Hors--ligne-10b981?style=for-the-badge)](#-pwa--mode-hors-ligne)
 [![100% Local IndexedDB](https://img.shields.io/badge/Stockage-100%25%20Local%20(IndexedDB)-0ea5e9?style=for-the-badge)](#-confidentialité--architecture)

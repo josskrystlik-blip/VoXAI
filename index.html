@@ -169,7 +169,7 @@
 
       <!-- Version (à mettre à jour à chaque release : la release vérifie qu'elle correspond au tag) -->
       <div class="px-4 py-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500">
-        <span>VoxAI <span id="appVersion" class="font-mono">v1.21.0</span></span>
+        <span>VoxAI <span id="appVersion" class="font-mono">v1.21.1</span></span>
         <button type="button" id="installAppBtn" class="hidden font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition" title="Installer VoxAI comme une application (fonctionne hors ligne)">📲 Installer</button>
         <button type="button" id="versionsBtn" class="font-semibold text-indigo-400 hover:text-indigo-300 hover:underline transition" title="Historique des versions">Nouveautés</button>
       </div>
@@ -1044,7 +1044,16 @@
       </div>
       <div id="versionsList" class="overflow-y-auto p-6 space-y-5">
         <section class="version-entry">
-          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.21.0</span> — Fichiers de référence locaux &amp; interface apaisée <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.21.1</span> — Durcissement zéro cloud (on-premise &amp; local) &amp; Gemini Live optionnel <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <p class="text-[11px] text-slate-500 mb-1.5">1 janvier 2027</p>
+          <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
+            <li>Sécurité on-premise et locale : politique « sans cloud » réappliquée sur les routes de test et dans <code>geminiGenerate()</code>, blocage des téléchargements par défaut depuis Hugging Face (interface et moteur Web Worker) sous <code>VOXAI_DISABLE_CLOUD=true</code>, et redirection de Gmail vers le brouillon local <code>.eml</code>.</li>
+            <li>CSP durcie côté Docker et serveur Node.js : <code>connect-src</code> est verrouillé sur <code>'self'</code> (plus les seules URL internes déclarées) dès que <code>VOXAI_DISABLE_CLOUD=true</code> est actif, y compris en déploiement 100 % sur l’appareil sans serveur LLM externe.</li>
+            <li>Transcription en direct : comportement fermé par défaut avant le chargement de la configuration, aucun sondage de <code>/live-gemini/status</code> en mode sur site ou sans cloud, et ajout du moteur optionnel <strong>Gemini Live</strong> (<code>gemini-3.5-transcribe-live</code>) via relais WebSocket serveur sécurisé lorsque le mode Cloud est autorisé.</li>
+          </ul>
+        </section>
+        <section class="version-entry">
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.21.0</span> — Fichiers de référence locaux &amp; interface apaisée</h4>
           <p class="text-[11px] text-slate-500 mb-1.5">1 janvier 2027</p>
           <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
             <li>Nouveau : attachez des fichiers de référence locaux (<code>.txt</code>, <code>.md</code>, <code>.csv</code>, <code>.json</code> et <code>.pdf</code> texte) à une série (hérités par ses réunions) ou à une réunion précise. L’extraction se fait dans le navigateur via <code>pdf.js</code> embarqué localement (sans CDN).</li>
