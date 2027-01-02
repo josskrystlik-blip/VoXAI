@@ -26,6 +26,7 @@ La menace principale est donc l'**exécution de code dans la page (XSS)** : elle
 | Image Docker | Correctifs de sécurité Alpine appliqués à chaque construction (`apk upgrade`), image analysée par Trivy chaque semaine. |
 | Serveur | Version nginx masquée, pas de liste de répertoires, fichiers cachés et sources (Dockerfile, tests, package.json) non servis, aucun journal d'accès. |
 | Secrets | Clé Gemini envoyée en en-tête (jamais dans l'URL) ; données locales (`config.json`, `dictaphone.db`) exclues du dépôt. |
+| Relais Gemini Live (`server.js`) | Fermé sans `VOXAI_LIVE_ACCESS_CODE` ; code comparé en temps constant, transmis hors de l'URL ; origine vérifiée ; sessions simultanées, durée, inactivité et débit limités. |
 | Politique « sans cloud » | `VOXAI_DISABLE_CLOUD=true` ne peut pas être contournée par un réglage enregistré. |
 
 ## Tests de sécurité
@@ -49,6 +50,7 @@ Ces tests ont été validés contre la version précédant les correctifs : ils 
 
 - **Secrets dans le navigateur** : inhérent à une application sans serveur. Toute personne ayant accès à la session du poste (ou une extension malveillante) peut les lire. Préférer des clés personnelles, révocables, aux droits limités.
 - **`VOXAI_LLM_API_KEY`** est lisible par quiconque accède à la page (`/voxai-defaults.json`) : à réserver à un réseau interne.
+- **Code du relais Gemini Live** : commun à tous les utilisateurs et conservé en clair dans le navigateur. À servir en HTTPS et à changer en cas de doute.
 - **`connect-src`** reste ouvert (`https:` `http:`) car les serveurs IA et Confluence sont configurables ; en entreprise, le restreindre avec `VOXAI_CSP_CONNECT_SRC`.
 - **Mode Hybride et transcription en direct** envoient l'audio à Google / Microsoft ; `VOXAI_DISABLE_CLOUD=true` les interdit.
 - **Historique Git** : une ancienne clé Gemini figure dans les premiers commits du dépôt. Elle doit être **révoquée** dans Google AI Studio (la supprimer de l'historique nécessite une réécriture de `main`).

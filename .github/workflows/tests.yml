@@ -12,6 +12,7 @@ name: Tests fonctionnels
 #  - assistant  : assistant IA, e-mails, corrections de synthèse, transcription en direct
 #  - hors-ligne : application installable, utilisation sans réseau, mise à jour
 #  - fichiers   : fichiers de référence (import, PDF, citations, sauvegarde)
+#  - relais     : relais Gemini Live de server.js (code d'accès, limites)
 #  - confluence : publication dans Confluence (Cloud et Data Center sur site)
 on:
   pull_request:
@@ -29,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [dictaphone, visio, mobile, pistes, sur-site, series, assistant, hors-ligne, confluence, diarisation, contexte, langue, ia-locale, notes, fichiers]
+        suite: [dictaphone, visio, mobile, pistes, sur-site, series, assistant, hors-ligne, confluence, diarisation, contexte, langue, ia-locale, notes, fichiers, relais]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
