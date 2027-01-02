@@ -6,11 +6,12 @@
 1. **Être pleinement présent** : l'outil écoute en arrière-plan ; l'utilisateur griffonne quelques puces abrégées, et Foresight les **enrichit en notes rédigées à partir de la transcription**.
 2. **Des réponses au bon moment** : l'outil s'appuie sur **les fichiers** de l'utilisateur pour répondre aux questions par **chat** (avec citations cliquables) pour réduire la préparation et les « on en reparle ».
 
-## 2. Où en est VoxAI (v1.21.1)
+## 2. Où en est VoxAI (v1.23.0)
 | Besoin | Aujourd'hui dans VoxAI | État |
 |---|---|---|
 | Prendre peu de notes pendant la réunion | Bloc-notes « Mes notes » sous l'enregistreur, brouillon local protégé (`v1.18.0`) | **Livré** |
 | Notes rédigées à partir de la transcription | Enrichissement guidé par les puces avec contrôle déterministe des noms propres et nombres (`v1.18.0`) | **Livré** |
+| Signaler ce qui compte dans ses puces | Marqueurs « ! » important, « ? » à confirmer, « @nom » action reprise dans le plan d'action (`v1.23.0`) | **Livré** |
 | Répondre aux questions avec le contexte de travail | Assistant IA global et par réunion + **fichiers de référence locaux** (`.txt/.md/.csv/.json/.pdf` texte) par série et par réunion, recherche locale BM25, citations cliquables (`v1.21.0`) | **Livré** |
 | Modèles sur l'appareil (hors ligne) | Transcription Whisper (`v1.19.0`) et synthèse quantifiée 4 bits (`v1.20.0`) via WebGPU/WASM | **Livré** |
 | Embeddings sémantiques (`EmbeddingGemma`), `.docx/.xlsx/OCR`, injection dans la synthèse automatique, assistance en direct pendant la parole, connecteurs Drive/agenda | Non retenus dans le lot actuel | **Hors périmètre / P2** |
@@ -52,7 +53,7 @@ Pendant une réunion, l'utilisateur doit choisir entre suivre la discussion et n
 6. **Textes en français et en anglais**, comme le reste de l'interface.
 
 ### P1 — ensuite
-7. **Raccourci de saisie** : touche pour ajouter une puce horodatée ; marqueurs « ! » (important), « ? » (à vérifier), « @nom » (action), repris dans le plan d'action.
+7. **Raccourci de saisie** : touche pour ajouter une puce horodatée ; marqueurs « ! » (important), « ? » (à vérifier), « @nom » (action), repris dans le plan d'action. *Marqueurs livrés en v1.23.0 (« ? » affiché « à confirmer », « à vérifier » désignant déjà le contrôle automatique) ; touche de raccourci non faite, l'horodatage étant déjà automatique.*
 8. **Édition des notes enrichies** et régénération d'une seule note.
 9. **Export** : notes enrichies dans le courriel d'équipe et la page Confluence.
 10. **Fichiers de référence par réunion ou série** (texte, PDF, tableur converti en texte) stockés dans le navigateur ; l'assistant les cite. *Critère :* taille maximale affichée, suppression possible, exclus des sauvegardes sauf case cochée.

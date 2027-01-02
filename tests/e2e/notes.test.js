@@ -3,6 +3,7 @@
  *   - saisie sous l'enregistreur, horodatage automatique (pauses déduites), analyse, onglet « Mes notes » ;
  *   - le modèle cite, l'application vérifie : ok / à vérifier / non retrouvée ;
  *   - sans puces, rien ne change ; modification après coup ; brouillon local, avertissement à la fermeture ;
+ *   - marqueurs « ! », « ? », « @nom » : lecture, consigne, pastilles, plan d'action ;
  *   - limites (60 puces, 4000 caractères) ; sauvegarde et restauration.
  *
  * Micro simulé, Gemini simulé, aucun accès Internet.
@@ -215,6 +216,87 @@ async function waitNotes(page) {
     const recording_ = await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
     assert(idle === false && recording_ === true, `avertissement de fermeture : repos ${idle}, enregistrement ${recording_}`);
     await page.click('#cancelRecordBtn');
+    await context.close();
+  });
+
+  await t.scenario('Marqueurs : lecture de « ! », « ? » et « @nom »', async () => {
+    const { context, page } = await openApp(browser, base, { gemini: gemini(), config: CONFIG });
+    const cases = [
+      ['! budget phase 2', true, false, [], 'budget phase 2'],
+      ['budget ok ??', false, true, [], 'budget ok'],
+      ['?! date de livraison', true, true, [], 'date de livraison'],
+      ['@Bob envoyer le devis', false, false, ['Bob'], 'envoyer le devis'],
+      ['!@Bob envoyer le devis', true, false, ['Bob'], 'envoyer le devis'],
+      ['! @Bob, @Alice : relire le contrat ?', true, true, ['Bob', 'Alice'], 'relire le contrat'],
+      ['envoyer le devis @Marie_Dupont', false, false, ['Marie Dupont'], 'envoyer le devis'],
+      ['caler un point avec @Élodie', false, false, ['Élodie'], 'caler un point avec Élodie'],
+      ['écrire à bob@corp.test', false, false, [], 'écrire à bob@corp.test'],
+      ['voir a!b et c?d au milieu', false, false, [], 'voir a!b et c?d au milieu'],
+      ['@Bob', false, false, ['Bob'], ''],
+      ['???', false, true, [], '']
+    ];
+    for (const [text, important, question, people, task] of cases) {
+      const m = await page.evaluate(x => window.VoxNotes.markers(x), text);
+      assert(JSON.stringify(m) === JSON.stringify({ important, question, people, task }), `« ${text} » : ${JSON.stringify(m)}`);
+    }
+    await context.close();
+  });
+
+  await t.scenario('Marqueurs : consigne, pastilles, et chaque « @nom » dans le plan d’action sans doublon', async () => {
+    const analysis = withNotes([
+      { n: 1, found: true, text: 'Le budget est validé.', refs: [3] },
+      { n: 2, found: true, text: 'Bob envoie le devis vendredi.', refs: [2] },
+      { n: 3, found: true, text: 'Claire relit le point projet.', refs: [1] },
+      { n: 4, found: false, text: '', refs: [] }, { n: 5, found: false, text: '', refs: [] }, { n: 6, found: false, text: '', refs: [] }
+    ]);
+    analysis.summary = { ...ANALYSIS.summary, action_items: [
+      { task: 'Envoyer le devis', assignee: 'Bob Martin', deadline: '2026-11-27', refs: [2] },                 // rattachée par les mots, nom complet gardé
+      { task: 'Relire la synthèse', assignee: 'Non assigné', deadline: 'À définir', refs: [1], note: 3 },      // rattachée par le numéro
+      { task: 'Réserver la salle', assignee: 'Alice', deadline: 'À définir', refs: [1], from_note: true }      // étrangère aux notes
+    ] };
+    const g = gemini({ analysis: () => analysis });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: CONFIG });
+    await page.fill('#recordNotesInput', '! budget ?\n@Bob devis vendredi\n@Claire relecture\n@David <b>prévenir</b> le client\n@Bob appeler la banque\n@Alice');
+    await importAudio(page);
+    await waitNotes(page);
+    const p = prompt(g.analyses[0]);
+    assert(/1\. ! budget \? \(marqué : important ; à confirmer\)/.test(p) && /2\. @Bob devis vendredi \(marqué : action pour Bob\)/.test(p), `consigne : ${p.slice(-1800)}`);
+    assert(/Sens des marques/.test(p), 'explication des marques absente');
+    const rec = await page.evaluate(() => state.activeRecording);
+    const got = rec.summary.action_items.map(a => [a.task, a.assignee, a.from_note === true]);
+    assert(JSON.stringify(got) === JSON.stringify([
+      ['Envoyer le devis', 'Bob Martin', true], ['Relire la synthèse', 'Claire', true], ['Réserver la salle', 'Alice', false],
+      ['<b>prévenir</b> le client', 'David', true], ['Appeler la banque', 'Bob', true]
+    ]), `plan d'action : ${JSON.stringify(got)}`);
+    assert(rec.summary.action_items[0].deadline === '2026-11-27', 'échéance de l’IA perdue');
+    // « Claire » n'est jamais prononcée mais vient de l'utilisateur : la note n'est pas « à vérifier »
+    assert(rec.notes_result.items[2].status === 'ok', `note de Claire : ${JSON.stringify(rec.notes_result.items[2])}`);
+    assert(await page.locator('#summaryActions .from-note').count() === 4, 'pastilles « Mes notes » du plan d’action');
+    assert(await page.locator('#summaryActions b').count() === 0, 'puce interprétée comme du HTML dans le plan d’action');
+    await page.click('#tabNotesBtn');
+    const cards = await page.$$eval('#notesCards > div', els => els.map(e => e.textContent));
+    assert(/important/.test(cards[0]) && /à confirmer/.test(cards[0]) && /👤 Bob/.test(cards[1]), `cartes : ${cards}`);
+    // L'origine survit à une correction de la synthèse proposée sans ce champ
+    const kept = await page.evaluate(async () => {
+      const s = JSON.parse(JSON.stringify(state.activeRecording.summary));
+      s.action_items.forEach(a => { delete a.from_note; });
+      const r = await fetch(`/api/recordings/${state.activeRecording.id}/summary`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: s }) });
+      return (await r.json()).summary.action_items.filter(a => a.from_note).length;
+    });
+    assert(kept === 4, `origine conservée après correction : ${kept}`);
+    assert(page.jsErrors.length === 0, `erreurs : ${page.jsErrors}`);
+    await context.close();
+  });
+
+  await t.scenario('Sans marqueur : ni explication des marques, ni action ajoutée', async () => {
+    const g = gemini({ analysis: () => withNotes(NOTES_OUT.slice(0, 1)) });
+    const { context, page } = await openApp(browser, base, { gemini: g, config: CONFIG });
+    await page.fill('#recordNotesInput', 'budget ok');
+    await importAudio(page);
+    await waitNotes(page);
+    assert(!/marqué :|Sens des marques/.test(prompt(g.analyses[0])), 'consigne de marques sans marqueur');
+    const actions = (await page.evaluate(() => state.activeRecording)).summary.action_items;
+    assert(actions.length === 1 && !('from_note' in actions[0]), `plan d'action modifié : ${JSON.stringify(actions)}`);
     await context.close();
   });
 
