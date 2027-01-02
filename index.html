@@ -169,7 +169,7 @@
 
       <!-- Version (à mettre à jour à chaque release : la release vérifie qu'elle correspond au tag) -->
       <div class="px-4 py-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500">
-        <span>VoxAI <span id="appVersion" class="font-mono">v1.22.0</span></span>
+        <span>VoxAI <span id="appVersion" class="font-mono">v1.23.0</span></span>
         <button type="button" id="installAppBtn" class="hidden font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition" title="Installer VoxAI comme une application (fonctionne hors ligne)">📲 Installer</button>
         <button type="button" id="versionsBtn" class="font-semibold text-indigo-400 hover:text-indigo-300 hover:underline transition" title="Historique des versions">Nouveautés</button>
       </div>
@@ -286,6 +286,7 @@
             </div>
             <label for="recordNotesInput" class="block text-[11px] font-semibold text-slate-400">✍️ Mes notes <span class="font-normal text-slate-500">· une puce par ligne, rédigées à partir de la transcription à l’analyse</span></label>
             <textarea id="recordNotesInput" rows="4" maxlength="4000" placeholder="budget ok ??&#10;devis Bob avant vendredi&#10;…" class="w-full bg-slate-900/50 border border-white/10 rounded-2xl px-4 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+            <p class="text-[10px] text-slate-500">Marqueurs : « ! » important · « ? » à confirmer · « @nom » action pour cette personne, ajoutée au plan d’action</p>
             <div id="recordNotesCounter" class="text-[10px] text-slate-500 text-right"></div>
           </div>
 
@@ -623,6 +624,7 @@
             <div>
               <label for="detailNotesInput" class="block text-[11px] font-semibold text-slate-400 mb-1">✍️ Mes puces <span class="font-normal text-slate-500">· une par ligne, prises en compte à la prochaine analyse (« Relancer IA »)</span></label>
               <textarea id="detailNotesInput" rows="4" maxlength="4000" placeholder="budget ok ??&#10;devis Bob avant vendredi" class="w-full bg-slate-900/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+              <p class="text-[10px] text-slate-500 mt-1">Marqueurs : « ! » important · « ? » à confirmer · « @nom » action pour cette personne, ajoutée au plan d’action</p>
               <div class="flex items-center justify-between gap-2 mt-1">
                 <span id="notesStale" class="hidden text-[11px] font-semibold text-amber-300">⚠️ Modifié depuis la dernière analyse : relancez l’IA pour l’appliquer.</span>
                 <span id="detailNotesCounter" class="ml-auto text-[10px] text-slate-500"></span>
@@ -1045,7 +1047,15 @@
       </div>
       <div id="versionsList" class="overflow-y-auto p-6 space-y-5">
         <section class="version-entry">
-          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.22.0</span> — Relais Gemini Live protégé <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.23.0</span> — Marqueurs dans « Mes notes » <span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-semibold align-middle">Version actuelle</span></h4>
+          <p class="text-[11px] text-slate-500 mb-1.5">2 janvier 2027</p>
+          <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
+            <li>Dans vos puces, « ! » signale un point important et « ? » un point à confirmer, au début ou à la fin de la ligne. L’analyse en tient compte.</li>
+            <li>« @Bob envoyer le devis » crée une action pour Bob : elle figure toujours dans le plan d’action, même si l’IA l’a oubliée, et porte la pastille « Mes notes ». Pour un nom composé : « @Marie_Dupont ».</li>
+          </ul>
+        </section>
+        <section class="version-entry">
+          <h4 class="text-sm font-bold text-white"><span class="font-mono">v1.22.0</span> — Relais Gemini Live protégé</h4>
           <p class="text-[11px] text-slate-500 mb-1.5">2 janvier 2027</p>
           <ul class="list-disc pl-5 space-y-1 text-xs text-slate-300">
             <li>Transcription en direct par Gemini Live : un code d’accès, fourni par l’administrateur du serveur, est désormais demandé. Il reste dans votre navigateur.</li>

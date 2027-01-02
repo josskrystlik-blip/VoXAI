@@ -1104,11 +1104,20 @@ function renderNotesTab(rec) {
         ? `<span class="notes-badge text-slate-400 border-slate-500/30 bg-slate-500/10">${escapeHtml(VoxI18n.t('non retrouvée dans la transcription'))}</span>`
         : `<span class="notes-badge text-amber-300 border-amber-500/30 bg-amber-500/10" title="${escapeHtml((it.problems || []).join(', '))}">${escapeHtml(VoxI18n.t('à vérifier'))}${it.problems && it.problems.length && it.problems[0] !== 'refs' ? ` : ${escapeHtml(it.problems.join(', '))}` : ''}</span>`;
     return `<div class="rounded-xl border border-white/10 bg-slate-900/40 p-3 ${it.status === 'missing' ? 'opacity-60' : ''}">
-      <div class="text-[11px] text-slate-400">${escapeHtml(it.bullet)}${clockTxt}</div>
+      <div class="text-[11px] text-slate-400">${escapeHtml(it.bullet)}${clockTxt}${noteMarkerBadges(it.bullet)}</div>
       ${it.note ? `<div class="mt-1 text-sm text-slate-100 leading-relaxed">${escapeHtml(it.note)}${refChips(it.refs)}</div>` : ''}
       ${badge ? `<div class="mt-1.5">${badge}</div>` : ''}
     </div>`;
   }).join('');
+}
+
+/** Marqueurs d'une puce (« ! », « ? », « @nom ») en pastilles ; voir noteMarkers dans db.js. */
+function noteMarkerBadges(bullet) {
+  const m = window.VoxNotes.markers(bullet);
+  const pill = (text, colors) => ` <span class="notes-badge ${colors}">${text}</span>`;
+  return (m.important ? pill(`❗ ${escapeHtml(VoxI18n.t('important'))}`, 'text-rose-300 border-rose-500/30 bg-rose-500/10') : '')
+    + (m.question ? pill(`❓ ${escapeHtml(VoxI18n.t('à confirmer'))}`, 'text-sky-300 border-sky-500/30 bg-sky-500/10') : '')
+    + (m.task ? m.people.map(p => pill(`👤 <span data-no-i18n>${escapeHtml(p)}</span>`, 'text-indigo-300 border-indigo-500/30 bg-indigo-500/10')).join('') : '');
 }
 
 async function saveDetailNotes() {
@@ -1584,6 +1593,7 @@ function renderSummaryTab(summary) {
           <div class="flex items-center gap-2 mt-1 text-[10px] text-slate-400">
             <span class="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">👤 ${escapeHtml(a.assignee || 'Tous')}</span>
             ${deadlineChips(a.deadline, a.status)}
+            ${a.from_note ? `<span class="from-note px-1.5 py-0.5 rounded bg-slate-700 text-slate-300" title="${escapeHtml(VoxI18n.t('Action demandée par « @nom » dans vos notes'))}">✍️ ${escapeHtml(VoxI18n.t('Mes notes'))}</span>` : ''}
           </div>
         </div>
       </label>

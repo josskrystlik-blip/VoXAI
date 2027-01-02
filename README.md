@@ -6,7 +6,7 @@
 
 **Dictaphone intelligent, transcription horodatée et comptes rendus structurés — 100 % dans votre navigateur.**
 
-[![Version](https://img.shields.io/badge/version-v1.22.0-6366f1?style=for-the-badge)](https://github.com/josskrystlik-blip/VoXAI/releases)
+[![Version](https://img.shields.io/badge/version-v1.23.0-6366f1?style=for-the-badge)](https://github.com/josskrystlik-blip/VoXAI/releases)
 [![Licence AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-9333ea?style=for-the-badge)](LICENSE)
 [![PWA Hors-ligne](https://img.shields.io/badge/PWA-Hors--ligne-10b981?style=for-the-badge)](#-pwa--mode-hors-ligne)
 [![100% Local IndexedDB](https://img.shields.io/badge/Stockage-100%25%20Local%20(IndexedDB)-0ea5e9?style=for-the-badge)](#-confidentialité--architecture)
@@ -75,6 +75,7 @@ flowchart LR
 - **Compte rendu prêt à partager** : Résumé exécutif, Décisions clés, Plan d’action interactif (assignés, échéances datées, alertes `⏰ En retard`), Points clés.
 - **Audio ↔ Texte synchronisés** : cliquez sur n’importe quel horodatage (`▶ 01:23`) pour sauter à l’instant exact, recherchez sans accents et renommez les orateurs.
 - **✍️ Mes notes enrichies** : griffonnez des puces pendant la réunion ; l’IA les rédige avec citation justificative et contrôle déterministe des noms propres et nombres.
+- **Marqueurs dans vos puces** : `!` important, `?` à confirmer, `@Bob envoyer le devis` → action pour Bob, toujours reprise dans le plan d’action (`@Marie_Dupont` pour un nom composé).
 - **Contexte & point de vue** : précisez les participants, absents et votre organisation pour orienter la rédaction.
 
 </td>
@@ -284,7 +285,7 @@ npm run test:e2e              # Suite E2E Chromium complète (micro et serveurs 
 | `diarisation` | Champ `speaker` Whisper, fusion par horodatage avec service de diarisation, repli erreur |
 | `langue` | Bascule `FR`/`EN`, langue navigateur, langue imposée, intégrité de `lang/en.js` |
 | `ia-locale` | Transcription & synthèse WebAssembly/ONNX sous CSP sans CDN, découpe au plus calme, import hors-ligne |
-| `notes` | Saisie horodatée hors pauses, enrichissement avec citation, contrôle déterministe sans IA, brouillon |
+| `notes` | Saisie horodatée hors pauses, enrichissement avec citation, contrôle déterministe sans IA, marqueurs `!` `?` `@nom`, brouillon |
 | `contexte` | Contexte participants/absents et point de vue « Mon organisation » |
 | `series` | CRUD séries, rattachement, suivi inter-réunions, brief, échéances, e-mail |
 | `assistant` | Chat par réunion & global, rédaction d’e-mails, corrections de synthèse avec diff/undo |
@@ -319,8 +320,9 @@ VoXAI/
 ├── local-ai.js         # Modèles sur l'appareil : catalogue, cache, import dossier, banc d'essai
 ├── ai-worker.js        # Web Worker Transformers.js + ONNX Runtime Web
 ├── series.js           # Séries récurrentes, suivi des actions et brief
+├── ref-files.js        # Fichiers de référence : import, extraction, citations
 ├── confluence.js       # Client REST Confluence (Server / Data Center / Cloud)
-├── live.js             # Transcription en direct (Web Speech API)
+├── live.js             # Transcription en direct (Web Speech API ou relais Gemini Live)
 ├── onboarding.js       # Assistant de démarrage en 5 étapes
 ├── mp3.js              # Enregistrement & encodage MP3 (pcm-worklet.js + mp3-worker.js)
 ├── i18n.js & lang/     # Internationalisation FR / EN
@@ -328,7 +330,7 @@ VoXAI/
 ├── server.js           # Serveur Express (port 3000) + relais Gemini Live optionnel
 ├── start.sh            # Serveur statique Python local (port 8080)
 ├── Dockerfile & docker/# Image nginx durcie + proxy Confluence + defaults.json
-├── vendor/             # Tailwind, polices OFL, LAME MP3 et moteur IA WASM (sans CDN)
+├── vendor/             # Tailwind, polices OFL, LAME MP3, pdf.js et moteur IA WASM (sans CDN)
 └── tests/              # Tests E2E Chromium et contrôles de sécurité
 ```
 
@@ -344,6 +346,10 @@ VoXAI/
 | `GET` / `DELETE` | `/api/recordings/<id>` | Détails complets ou suppression d’une session |
 | `POST` | `/api/recordings/<id>/process` | Lance la transcription et la synthèse IA |
 | `POST` | `/api/recordings/<id>/chat` | Assistant IA sur la réunion (et corrections de synthèse) |
+| `POST` | `/api/recordings/<id>/notes` | Enregistre les puces « Mes notes » |
+| `POST` | `/api/recordings/<id>/context` · `/title` · `/speakers` | Contexte, titre, noms des orateurs |
+| `POST` | `/api/recordings/<id>/summary` · `/summary/undo` | Applique ou annule une correction de synthèse |
+| `POST` | `/api/recordings/<id>/actions` | Coche ou décoche une action |
 | `GET` / `POST` | `/api/series` | Gestion des séries de réunions et du suivi d’actions |
 
 </details>
