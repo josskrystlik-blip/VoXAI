@@ -16,6 +16,7 @@
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const STORAGE_KEY = 'voxai_live_transcript';
   const ENGINE_KEY = 'voxai_live_engine';
+  const CODE_KEY = 'voxai_live_code';
   const TARGET_RATE = 16000;
   const CHUNK_SAMPLES = 1600; // 100 ms à 16 kHz
 
@@ -57,7 +58,17 @@
       const v = localStorage.getItem(ENGINE_KEY);
       if (v === 'gemini-live' || v === 'browser') return v;
     } catch { /* stockage indisponible */ }
-    return live.geminiAvailable ? 'gemini-live' : 'browser';
+    // Sans code d'accès enregistré, le moteur du navigateur reste le choix par défaut
+    return live.geminiAvailable && (accessCode() || !SR) ? 'gemini-live' : 'browser';
+  }
+
+  /** Code d'accès au relais Gemini Live, conservé dans ce navigateur (hors sauvegardes .voxai). */
+  function accessCode() {
+    try { return (localStorage.getItem(CODE_KEY) || '').trim(); } catch { return ''; }
+  }
+
+  function saveAccessCode(code) {
+    try { if (code) localStorage.setItem(CODE_KEY, code); else localStorage.removeItem(CODE_KEY); } catch { /* stockage indisponible */ }
   }
 
   function saveEngine(engine) {
@@ -198,6 +209,11 @@
       setStatus(tr('Flux audio indisponible pour Gemini Live.'), 'err');
       return;
     }
+    const code = accessCode();
+    if (!code) {
+      setStatus(tr('Saisissez le code d’accès Gemini Live fourni par l’administrateur du serveur.'), 'warn');
+      return;
+    }
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const lang = langCode(true);
     const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
@@ -206,6 +222,8 @@
     setStatus(tr('Connexion à Gemini Live…'), 'info');
     const ws = new WebSocket(wsUrl);
     live.ws = ws;
+    let ready = false; // aucun son n'est envoyé avant l'accord du serveur
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', code }));
 
     ws.onmessage = (event) => {
       if (live.ws !== ws) return;
@@ -213,11 +231,12 @@
       try { msg = JSON.parse(event.data); } catch { return; }
       if (msg.error) {
         live.fatal = true;
-        setStatus(msg.error, 'err');
+        setStatus(tr(msg.error), 'err');
         stopGeminiLive();
         return;
       }
       if (msg.ready) {
+        ready = true;
         const label = msg.lang && msg.lang !== 'auto' ? msg.lang : tr('auto');
         setStatus(tr('En écoute · Gemini Live ({0})', label), 'on');
         return;
@@ -269,7 +288,7 @@
       live.worklet = node;
 
       node.port.onmessage = (e) => {
-        if (live.ws !== ws || !live.active || live.paused || ws.readyState !== 1) return;
+        if (live.ws !== ws || !live.active || live.paused || !ready || ws.readyState !== 1) return;
         const down = downsampleTo16k(e.data, ctx.sampleRate);
         for (let i = 0; i < down.length; i++) live.pcmBuf.push(down[i]);
         while (live.pcmBuf.length >= CHUNK_SAMPLES) {
@@ -464,6 +483,8 @@
     updateHint();
 
     const reason = blockedReason();
+    const codeInput = $('liveCodeInput');
+    if (codeInput) codeInput.classList.toggle('hidden', !!reason || activeEngine() !== 'gemini-live');
     toggle.disabled = !!reason;
     $('liveToggleLabel').classList.toggle('opacity-50', !!reason);
     if (reason) {
@@ -502,12 +523,24 @@
     if (engineSelect) {
       engineSelect.addEventListener('change', () => {
         saveEngine(engineSelect.value);
-        updateHint();
+        refreshAvailability();
         if (live.active && !live.paused && enabled()) {
           safeStop();
           live.fatal = false;
           live.rec = null;
           safeStart();
+        }
+      });
+    }
+
+    const codeInput = $('liveCodeInput');
+    if (codeInput) {
+      codeInput.value = accessCode();
+      codeInput.addEventListener('change', () => {
+        saveAccessCode(codeInput.value.trim());
+        if (live.active && !live.paused && enabled() && activeEngine() === 'gemini-live') {
+          live.fatal = false;
+          startGeminiLive();
         }
       });
     }

@@ -6,7 +6,7 @@
 
 **Dictaphone intelligent, transcription horodatée et comptes rendus structurés — 100 % dans votre navigateur.**
 
-[![Version](https://img.shields.io/badge/version-v1.21.2-6366f1?style=for-the-badge)](https://github.com/josskrystlik-blip/VoXAI/releases)
+[![Version](https://img.shields.io/badge/version-v1.22.0-6366f1?style=for-the-badge)](https://github.com/josskrystlik-blip/VoXAI/releases)
 [![Licence AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-9333ea?style=for-the-badge)](LICENSE)
 [![PWA Hors-ligne](https://img.shields.io/badge/PWA-Hors--ligne-10b981?style=for-the-badge)](#-pwa--mode-hors-ligne)
 [![100% Local IndexedDB](https://img.shields.io/badge/Stockage-100%25%20Local%20(IndexedDB)-0ea5e9?style=for-the-badge)](#-confidentialité--architecture)
@@ -139,7 +139,9 @@ Ou avec Compose : `docker compose up -d` → ouvrez **[http://localhost:8080](ht
 npm install && npm run dev
 ```
 > [!WARNING]
-> Si `GEMINI_API_KEY` est définie, `server.js` active un relais WebSocket `/live-gemini` : avec le moteur **Gemini Live**, l’audio de la transcription en direct passe par ce serveur puis part chez Google. Le relais n’a **ni authentification ni limite d’usage** : toute personne qui atteint le serveur peut consommer votre quota. Ne l’exposez pas publiquement sans protection. Sans cette clé, ou avec `VOXAI_DISABLE_CLOUD=true`, le relais est désactivé. GitHub Pages et l’image Docker ne l’incluent pas.
+> **Relais Gemini Live (facultatif).** `server.js` peut relayer l’audio de la transcription en direct vers Google (`/live-gemini`), avec votre quota. Il faut définir `GEMINI_API_KEY` **et** `VOXAI_LIVE_ACCESS_CODE` (16 caractères minimum, par exemple `openssl rand -hex 24`) : sans ce code, le relais reste fermé. Chaque utilisateur saisit le code à côté du choix du moteur ; il est conservé en clair dans son navigateur et envoyé au serveur à la connexion, donc servez l’application en **HTTPS**.
+>
+> Limites : 3 sessions simultanées (`VOXAI_LIVE_MAX_SESSIONS`), 180 minutes par session (`VOXAI_LIVE_MAX_MINUTES`), fermeture après 2 minutes sans son, débit audio plafonné. Le code est commun à tous : changez-le si une personne ne doit plus y accéder. `VOXAI_DISABLE_CLOUD=true` désactive le relais. GitHub Pages et l’image Docker ne l’incluent pas.
 
 Ou en pur statique sans dépendances :
 ```bash
@@ -270,7 +272,7 @@ npm run test:e2e              # Suite E2E Chromium complète (micro et serveurs 
 ```
 
 <details>
-<summary><strong>🧪 Détail des 15 suites E2E automatisées (<code>tests/e2e/</code>)</strong></summary>
+<summary><strong>🧪 Détail des 16 suites E2E automatisées (<code>tests/e2e/</code>)</strong></summary>
 
 | Suite | Parcours vérifiés |
 | :--- | :--- |
@@ -287,6 +289,7 @@ npm run test:e2e              # Suite E2E Chromium complète (micro et serveurs 
 | `series` | CRUD séries, rattachement, suivi inter-réunions, brief, échéances, e-mail |
 | `assistant` | Chat par réunion & global, rédaction d’e-mails, corrections de synthèse avec diff/undo |
 | `fichiers` | Fichiers de référence (TXT, MD, CSV, JSON, PDF) : import, héritage série → réunion, citations, sauvegarde |
+| `relais` | Relais Gemini Live de `server.js` : code d’accès, sessions, débit, politique sans cloud, saisie du code |
 | `hors-ligne` | Service worker, dictaphone sans réseau, file d’attente `⏳ En attente`, mise à jour |
 | `confluence` | Création/mise à jour, pièces jointes, Cloud & Data Center, proxy `/confluence/`, « Publier et envoyer » |
 

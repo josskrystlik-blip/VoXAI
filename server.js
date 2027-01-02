@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const http = require('http');
 const express = require('express');
 const path = require('path');
@@ -15,6 +16,31 @@ function isCloudDisabled() {
   return ['1', 'true', 'yes', 'oui'].includes(
     String(process.env.VOXAI_DISABLE_CLOUD || 'false').toLowerCase()
   );
+}
+
+/** Entier positif lu dans l'environnement, sinon la valeur par défaut. */
+function positiveInt(raw, fallback) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+// Relais Gemini Live : il consomme le quota de GEMINI_API_KEY, donc jamais ouvert sans code d'accès.
+const LIVE_CODE_MIN = 16;
+const LIVE_CODE = String(process.env.VOXAI_LIVE_ACCESS_CODE || '').trim();
+const LIVE_CODE_OK = LIVE_CODE.length >= LIVE_CODE_MIN;
+const LIVE_MAX_SESSIONS = positiveInt(process.env.VOXAI_LIVE_MAX_SESSIONS, 3);
+const LIVE_MAX_MS = Math.min(positiveInt(process.env.VOXAI_LIVE_MAX_MINUTES, 180), 1440) * 60 * 1000;
+const LIVE_IDLE_MS = 2 * 60 * 1000;      // sans audio (l'application ferme la session pendant une pause)
+const LIVE_AUTH_MS = 5 * 1000;           // délai pour présenter le code
+const LIVE_MAX_PENDING = 50;             // connexions sans code valide, en même temps
+const LIVE_AUTH_FAIL_MS = 1000;          // réponse retardée après un code faux
+const LIVE_RATE = 96 * 1024;             // octets/s : environ 2 fois le temps réel (PCM 16 kHz en base64)
+const LIVE_BURST = 1536 * 1024;          // rattrapage après une coupure réseau (environ 35 s)
+
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest();
+const LIVE_CODE_HASH = sha256(LIVE_CODE);
+function validLiveCode(code) {
+  return LIVE_CODE_OK && typeof code === 'string' && crypto.timingSafeEqual(sha256(code.trim()), LIVE_CODE_HASH);
 }
 
 // Client Gemini Live (v1beta requis avec @google/genai >= 3.0.0)
@@ -143,7 +169,10 @@ app.get('/live-gemini/status', (_req, res) => {
   if (!liveAi) {
     return res.json({ available: false, reason: 'no_server_key' });
   }
-  return res.json({ available: true, model: 'gemini-3.5-transcribe-live' });
+  if (!LIVE_CODE_OK) {
+    return res.json({ available: false, reason: 'no_access_code' });
+  }
+  return res.json({ available: true, requires_code: true, model: 'gemini-3.5-transcribe-live' });
 });
 
 // Block dotfiles
@@ -231,7 +260,10 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
-wss.on('connection', async (clientWs, req) => {
+let liveSessions = 0;
+let livePending = 0;
+
+wss.on('connection', (clientWs, req) => {
   const sendJson = (obj) => {
     if (clientWs.readyState === 1) {
       clientWs.send(JSON.stringify(obj));
@@ -249,6 +281,49 @@ wss.on('connection', async (clientWs, req) => {
     return;
   }
 
+  if (!LIVE_CODE_OK) {
+    sendJson({ error: 'Transcription Gemini Live indisponible : aucun code d’accès configuré côté serveur.', code: 'no_access_code' });
+    clientWs.close(1011, 'no_access_code');
+    return;
+  }
+  if (livePending >= LIVE_MAX_PENDING) {
+    clientWs.close(1013, 'busy');
+    return;
+  }
+
+  // Le premier message doit être { type: 'auth', code } (jamais dans l'URL, qui peut être journalisée)
+  livePending++;
+  let pending = true;
+  const endPending = () => {
+    if (pending) { pending = false; livePending--; }
+    clearTimeout(authTimer);
+  };
+  const authTimer = setTimeout(() => clientWs.terminate(), LIVE_AUTH_MS);
+  clientWs.on('close', endPending);
+  clientWs.on('error', endPending);
+  clientWs.once('message', (raw) => {
+    clearTimeout(authTimer);
+    let msg = null;
+    try { if (raw.length <= 1024) msg = JSON.parse(raw.toString('utf8')); } catch { /* refusé ci-dessous */ }
+    if (!msg || msg.type !== 'auth' || !validLiveCode(msg.code)) {
+      setTimeout(() => {
+        sendJson({ error: 'Code d’accès Gemini Live refusé.', code: 'bad_code' });
+        clientWs.close(1008, 'bad_code');
+      }, LIVE_AUTH_FAIL_MS);
+      return;
+    }
+    endPending();
+    if (liveSessions >= LIVE_MAX_SESSIONS) {
+      sendJson({ error: 'Trop de transcriptions Gemini Live en même temps : réessayez plus tard.', code: 'busy' });
+      clientWs.close(1013, 'busy');
+      return;
+    }
+    runLiveSession(clientWs, req, sendJson);
+  });
+});
+
+/** Session autorisée : relaie l'audio vers Gemini dans les limites de durée, d'inactivité et de débit. */
+async function runLiveSession(clientWs, req, sendJson) {
   let langParam = '';
   try {
     const u = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -261,12 +336,33 @@ wss.on('connection', async (clientWs, req) => {
   let session = null;
   let closed = false;
   let sessionReady = false;
+  liveSessions++;
+  let counted = true;
+  let idleTimer = null;
+  let maxTimer = null;
   const closeUpstream = () => {
+    clearTimeout(idleTimer);
+    clearTimeout(maxTimer);
+    if (counted) { counted = false; liveSessions--; }
     if (session) {
       try { session.close(); } catch { /* déjà fermé */ }
       session = null;
     }
   };
+
+  const endWith = (error, code) => {
+    if (closed) return;
+    closed = true;
+    sendJson({ error, code });
+    closeUpstream();
+    clientWs.close(1008, code);
+  };
+  const touch = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => endWith('Session Gemini Live fermée : aucun son reçu.', 'idle'), LIVE_IDLE_MS);
+  };
+  maxTimer = setTimeout(() => endWith('Session Gemini Live fermée : durée maximale atteinte.', 'max_duration'), LIVE_MAX_MS);
+  touch();
 
   clientWs.on('close', () => {
     closed = true;
@@ -328,8 +424,17 @@ wss.on('connection', async (clientWs, req) => {
     return;
   }
 
+  let credit = LIVE_BURST;
+  let creditAt = Date.now();
   clientWs.on('message', (raw) => {
     if (!session || closed) return;
+    const now = Date.now();
+    credit = Math.min(LIVE_BURST, credit + ((now - creditAt) / 1000) * LIVE_RATE) - raw.length;
+    creditAt = now;
+    if (credit < 0) {
+      endWith('Session Gemini Live fermée : débit audio trop élevé.', 'rate_limit');
+      return;
+    }
     let payload;
     try {
       payload = JSON.parse(raw.toString('utf8'));
@@ -343,6 +448,7 @@ wss.on('connection', async (clientWs, req) => {
       return;
     }
     if (payload && typeof payload.audio === 'string' && payload.audio.length > 0 && payload.audio.length <= MAX_PCM_MSG_BYTES) {
+      touch();
       try {
         session.sendRealtimeInput({
           audio: { data: payload.audio, mimeType: 'audio/pcm;rate=16000' },
@@ -352,8 +458,11 @@ wss.on('connection', async (clientWs, req) => {
       }
     }
   });
-});
+}
 
 server.listen(PORT, HOST, () => {
+  if (liveAi && !LIVE_CODE_OK && !isCloudDisabled()) {
+    console.warn(`VoxAI : relais Gemini Live désactivé — définissez VOXAI_LIVE_ACCESS_CODE (${LIVE_CODE_MIN} caractères minimum).`);
+  }
   console.log(`VoxAI listening on http://${HOST}:${PORT}`);
 });
